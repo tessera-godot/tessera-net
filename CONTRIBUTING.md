@@ -57,12 +57,13 @@ Short, in the imperative mood, in English (for example: `Add entity handle type`
 
 See the build section of the [README](README.md). All tests must pass before you open a pull request.
 
-### The schema example as a project of its own
+### The example projects as projects of their own
 
-`-DTESSERA_TEST_SCHEMA_PROJECT=ON` (off by default) also tests the schema tool from outside: it builds
-`examples/game-schema` as a separate project that has this repository as a folder, the way a game would. That builds the
-core library and the tool a second time, which took about a minute here (54 s in Debug and 60 s in Release, on Windows),
-so the CI turns it on in a few of the jobs that build the server, and you can leave it off.
+`-DTESSERA_TEST_SCHEMA_PROJECT=ON` (off by default) also tests the schema tool from outside: it builds `examples/game-schema`
+and `examples/snake`, one after the other, as separate projects that have this repository as a folder, the way a game
+would. Each one builds the core library and the tool a second time, and the snake example also runs its own tests. On
+Windows that took about 44 s and 91 s in Debug (48 s and 61 s in Release) for the two tests, so the CI turns the option on
+in a few of the jobs that build the server, and you can leave it off.
 
 ### Running the CI checks locally
 

@@ -11,7 +11,8 @@ What is here:
 - `rules/`: the rules, plain C++ with no network and no clock (`snake_rules`).
 - `server/`: the game for `ServerHost` (`snake::Game`), and `main.cpp`, which runs it on a real port.
 - `schema.json` and `godot/snake_schema.gd`: the schema, and the script that the build writes from it. The script is kept in
-  the repository, and the project's test configuration fails if it is not what the build makes.
+  the repository, and a test of this repository (`tessera_snake_in_a_project`, with `-DTESSERA_TEST_SCHEMA_PROJECT=ON`) fails if it is
+  not what the build makes.
 - `tests/`: tests of the rules and of the server with simulated players. They use the small test framework in the `tests/`
   folder of this repository, so a project that copies this example takes that folder along (or its own framework).
 - `measure/`: a program that plays with bots and prints how long a tick takes and how much is sent.
