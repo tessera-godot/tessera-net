@@ -62,7 +62,8 @@ TESSERA_TEST(a_death_conserves_the_points) {
         for (uint32_t score = 0; score <= 400; ++score) {
             const Left left = KillOne(rules, score);
             ++checks;
-            if (Sum(left.food) != score || left.death.score != score || left.death.pieces != left.food.size()) {
+            if (Sum(left.food) != score || left.death.score != score ||
+                left.death.pieces != left.food.size()) {
                 ++failures;
             }
         }
@@ -98,16 +99,22 @@ TESSERA_TEST(death_makes_at_most_the_cap) {
 
 TESSERA_TEST(pieces_are_worth_at_least_one_and_differ_by_at_most_one) {
     bool fine = true;
-    for (const uint32_t score : {1u, 5u, 31u, 32u, 33u, 64u, 100u, 381u, 1000u, 65535u}) {
-        const Left left = KillOne(QuietRules(), score);
-        if (left.food.empty()) {
-            fine = false;
-            continue;
+    // With one point for each segment a body has more segments than points, and there are fewer pieces than
+    // segments.
+    for (const uint32_t points_per_segment : {3u, 1u}) {
+        Rules rules = QuietRules();
+        rules.points_per_segment = points_per_segment;
+        for (const uint32_t score : {1u, 2u, 5u, 31u, 32u, 33u, 64u, 100u, 381u, 1000u, 65535u}) {
+            const Left left = KillOne(rules, score);
+            if (left.food.empty() || Sum(left.food) != score) {
+                fine = false;
+                continue;
+            }
+            const auto [smallest, largest] = std::minmax_element(
+                left.food.begin(), left.food.end(),
+                [](const snake::Food& a, const snake::Food& b) { return a.value < b.value; });
+            fine = fine && smallest->value >= 1 && largest->value - smallest->value <= 1;
         }
-        const auto [smallest, largest] = std::minmax_element(
-            left.food.begin(), left.food.end(),
-            [](const snake::Food& a, const snake::Food& b) { return a.value < b.value; });
-        fine = fine && smallest->value >= 1 && largest->value - smallest->value <= 1;
     }
     TESSERA_CHECK(fine);
 }
@@ -144,8 +151,9 @@ TESSERA_TEST(pieces_sit_on_the_body) {
 }
 
 TESSERA_TEST(food_dropped_in_a_death_is_not_eaten_in_the_same_tick) {
-    // A dies at the border and leaves food on its body. B is within reach of that food (the food is big enough to be
-    // reached from where a head is safe from the body), and still does not eat it in the step it was made.
+    // A dies at the border and leaves food on its body. B is within reach of that food (the food is big
+    // enough to be reached from where a head is safe from the body), and still does not eat it in the step it
+    // was made.
     Rules rules = ExactRules();
     rules.food_radius = 1.0f; // eats from 1.5 m, where a head is only killed within 1.0 m
     World world(rules, 1);
