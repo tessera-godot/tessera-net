@@ -13,8 +13,8 @@ namespace {
 
 using tessera::net::EntityId;
 
-// Makes an entity in a table with its position, and tells the grid and the relevancy engine. A part with a null id
-// comes back when the table is full.
+// Makes an entity in a table with its position, and tells the grid and the relevancy engine. A part with a
+// null id comes back when the table is full.
 template <class Table>
 auto CreateIn(Table& table, tessera::server::ServerContext& context, Vec2 position, EntityId* id,
               tessera::net::SlotLocation* where) -> bool {
@@ -35,8 +35,8 @@ auto CreateIn(Table& table, tessera::server::ServerContext& context, Vec2 positi
     return true;
 }
 
-// Takes an entity out of the world in the order the engines need: out of the grid, then out of the table, then
-// the news to the relevancy engine.
+// Takes an entity out of the world in the order the engines need: out of the grid, then out of the table,
+// then the news to the relevancy engine.
 template <class Table> void DestroyIn(Table& table, tessera::server::ServerContext& context, EntityId id) {
     context.grid.Remove(id);
     table.Destroy(id);
@@ -71,12 +71,13 @@ tessera::server::WorldSetup Game::DescribeWorld() {
 }
 
 void Game::OnStart(tessera::server::ServerContext& context) {
-    // A head moves 2 * speed * dt closer to a segment each tick, which has to stay under the distance that kills,
-    // or a head could jump over a body without ever being near enough to a segment.
+    // A head moves 2 * speed * dt closer to a segment each tick, which has to stay under the distance that
+    // kills, or a head could jump over a body without ever being near enough to a segment.
     const double dt = 1.0 / static_cast<double>(context.tick_rate_hz);
     if (dt > static_cast<double>(options_.rules.MaxSafeStep()) * (1.0 + 1e-6)) {
         throw std::invalid_argument("snake game: the tick rate is too low for these rules (" +
-                                    std::to_string(context.tick_rate_hz) + " Hz; a head could jump over a body)");
+                                    std::to_string(context.tick_rate_hz) +
+                                    " Hz; a head could jump over a body)");
     }
     context_ = &context;
     world_ = std::make_unique<World>(options_.rules, options_.seed);
@@ -89,8 +90,8 @@ void Game::OnStart(tessera::server::ServerContext& context) {
 }
 
 void Game::OnTick(double dt_seconds) {
-    // 1. What the callbacks queued: players that came and went. Everything that makes or removes entities is done
-    // here, at the start of the tick, and never in a callback.
+    // 1. What the callbacks queued: players that came and went. Everything that makes or removes entities is
+    // done here, at the start of the tick, and never in a callback.
     for (const Command& command : commands_) {
         if (command.kind == Command::Kind::Join) {
             world_->AddPlayer(command.player);
@@ -144,7 +145,8 @@ void Game::OnShutdown() {
 
 void Game::ApplyEvents() {
     const Events events = world_->TakeEvents();
-    // Snakes that were born again (or put somewhere by a test) and snakes that died lose their old entities...
+    // Snakes that were born again (or put somewhere by a test) and snakes that died lose their old
+    // entities...
     for (const PlayerId player : events.born) {
         DestroyEntities(player);
     }
@@ -253,13 +255,15 @@ void Game::UpdateEntities() {
                 columns.position_x[part.where.slot] = snake->body[i].x;
                 columns.position_z[part.where.slot] = snake->body[i].z;
                 segments_->MarkDirty(part.id);
-                moves_.push_back(tessera::net::PendingMove{part.id, snake->body[i].x, 0.0f, snake->body[i].z});
+                moves_.push_back(
+                    tessera::net::PendingMove{part.id, snake->body[i].x, 0.0f, snake->body[i].z});
             }
         }
-        // The player sees what is near its own head. Cheap: the engine only looks again after the observer moved
-        // a few meters.
+        // The player sees what is near its own head. Cheap: the engine only looks again after the observer
+        // moved a few meters.
         const tessera::net::Observer eye{snake->head.x, 0.0f, snake->head.z};
-        context_->replication.Relevancy().SetObservers(player, std::span<const tessera::net::Observer>(&eye, 1));
+        context_->replication.Relevancy().SetObservers(player,
+                                                       std::span<const tessera::net::Observer>(&eye, 1));
     }
     context_->grid.ApplyMoves(moves_);
 }

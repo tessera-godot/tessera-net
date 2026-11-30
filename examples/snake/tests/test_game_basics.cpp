@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The snake game on a server with simulated players: the schema and its limits, what each player sees, and what
-// the input does.
+// The snake game on a server with simulated players: the schema and its limits, what each player sees, and
+// what the input does.
 #include "arena.hpp"
 #include "test_support.hpp"
 
@@ -42,11 +42,13 @@ TESSERA_TEST(schema_matches_the_rules_limits) {
     // (Numbers that are known when the code is compiled are checked then.)
     static_assert(static_cast<int64_t>(kMaxPlayerId) <= schema::kHeadOwnerMax);
     static_assert(static_cast<int64_t>(kMaxPlayerId) <= schema::kSegmentOwnerMax);
-    const uint32_t biggest_piece = (rules.max_score + rules.max_food_per_death - 1) / rules.max_food_per_death;
+    const uint32_t biggest_piece =
+        (rules.max_score + rules.max_food_per_death - 1) / rules.max_food_per_death;
     TESSERA_CHECK(static_cast<int64_t>(biggest_piece) <= schema::kFoodValueMax);
     TESSERA_CHECK(static_cast<int64_t>(rules.food_value) >= schema::kFoodValueMin);
     static_assert(schema::kHeadHeadingBits == 10);
-    // A camera 46 m by 26 m, the lag of the observer and a fifth of a second of movement are inside the range.
+    // A camera 46 m by 26 m, the lag of the observer and a fifth of a second of movement are inside the
+    // range.
     const float lag = 4.0f + rules.speed * 0.2f;
     TESSERA_CHECK(std::hypot(23.0f, 13.0f) + lag <= Game::kViewRange);
 }

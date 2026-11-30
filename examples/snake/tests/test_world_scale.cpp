@@ -22,7 +22,8 @@ namespace {
 
 constexpr float kPi = std::numbers::pi_v<float>;
 
-// A player that goes in a straight line, turns now and then, and heads for the middle when it is near the border.
+// A player that goes in a straight line, turns now and then, and heads for the middle when it is near the
+// border.
 class Bot {
 public:
     explicit Bot(snake::PlayerId player) : rng_(player) {}
@@ -53,7 +54,8 @@ private:
     uint32_t ticks_left_ = 0;
 };
 
-// Runs a world of 128 players and checks what has to be true after every step. Returns the digests, every 50 steps.
+// Runs a world of 128 players and checks what has to be true after every step. Returns the digests, every 50
+// steps.
 struct ScaleResult {
     bool invariants_hold = true;
     std::vector<uint64_t> digests;
@@ -99,12 +101,14 @@ ScaleResult RunScale(const Rules& rules, uint64_t seed, int steps, bool check) {
                 waiting += world.IsWaiting(player) ? 1 : 0;
                 continue;
             }
-            ok = ok && std::fabs(snake->head.x) <= rules.half_size && std::fabs(snake->head.z) <= rules.half_size;
+            ok = ok && std::fabs(snake->head.x) <= rules.half_size &&
+                 std::fabs(snake->head.z) <= rules.half_size;
             ok = ok && Distance(snake->head, snake->body[0]) <= rules.spacing + 1e-3f;
             for (std::size_t i = 1; i < snake->body.size(); ++i) {
                 ok = ok && Distance(snake->body[i - 1], snake->body[i]) <= rules.spacing + 1e-3f;
             }
-            result.anyone_at_the_maximum_score = result.anyone_at_the_maximum_score || snake->score == rules.max_score;
+            result.anyone_at_the_maximum_score =
+                result.anyone_at_the_maximum_score || snake->score == rules.max_score;
         }
         ok = ok && world.TotalPoints() + world.PointsLost() == world.PointsSpawned();
         ok = ok && world.Players().size() == 128;

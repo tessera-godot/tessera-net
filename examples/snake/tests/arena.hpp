@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// A server and its players, in one process: the snake game on a `ServerHost`, a simulated network and a client for
-// each player, stepped the way a game loop would.
+// A server and its players, in one process: the snake game on a `ServerHost`, a simulated network and a
+// client for each player, stepped the way a game loop would.
 #pragma once
 
 #include "server/game.hpp"
@@ -31,7 +31,8 @@ inline GameOptions QuietOptions() {
 
 class Arena {
 public:
-    explicit Arena(GameOptions options = QuietOptions(), uint32_t max_players = 16, uint32_t tick_rate_hz = 30)
+    explicit Arena(GameOptions options = QuietOptions(), uint32_t max_players = 16,
+                   uint32_t tick_rate_hz = 30)
         : network(tessera::net::NetworkConditions{}),
           log(tessera::server::LogLevel::Error, [](const std::string&) {}), game(std::move(options)) {
         config.tick_rate_hz = tick_rate_hz;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// The server side of the snake game: a game for `ServerHost`, built the way server/example/example_game.hpp is. It
-// asks the rules (`World`) what happens each tick, and makes the entities of the heads, the segments and the food
-// follow, so that the replication layer can send them. The schema comes from schema.json.
+// The server side of the snake game: a game for `ServerHost`, built the way server/example/example_game.hpp
+// is. It asks the rules (`World`) what happens each tick, and makes the entities of the heads, the segments
+// and the food follow, so that the replication layer can send them. The schema comes from schema.json.
 #pragma once
 
 #include "rules/input.hpp"
@@ -66,8 +66,8 @@ public:
     std::size_t HeadEntityCount() const noexcept;
     std::size_t SegmentEntityCount() const noexcept;
     std::size_t FoodEntityCount() const noexcept;
-    /// True when the entities are exactly what the world says: one head and as many segments as the body for each
-    /// snake, one piece of food for each piece, all in the same places, and nothing else.
+    /// True when the entities are exactly what the world says: one head and as many segments as the body for
+    /// each snake, one piece of food for each piece, all in the same places, and nothing else.
     bool EntitiesMatchWorld() const;
 
 private:
@@ -103,8 +103,8 @@ private:
     std::unique_ptr<tessera::net::EntityTable<schema::HeadColumns>> heads_;
     std::unique_ptr<tessera::net::EntityTable<schema::SegmentColumns>> segments_;
     std::unique_ptr<tessera::net::EntityTable<schema::FoodColumns>> foods_;
-    // Neither of these is walked in an order that matters to the game: the snakes by id for the sake of the tests,
-    // the food by the grid and the tables.
+    // Neither of these is walked in an order that matters to the game: the snakes by id for the sake of the
+    // tests, the food by the grid and the tables.
     std::map<PlayerId, Entities> entities_;
     std::unordered_map<uint32_t, Part> food_parts_;
     std::vector<Command> commands_;
