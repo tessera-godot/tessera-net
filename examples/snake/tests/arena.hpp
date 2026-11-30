@@ -153,6 +153,14 @@ public:
         return HeadOf(client, client.ConnectionId());
     }
 
+    /// Steps until every client is connected, and a few ticks more so that each has its snake.
+    void ConnectAll() {
+        for (int i = 0; i < 200 && host->Replication().ConnectionCount() < clients.size(); ++i) {
+            Step();
+        }
+        Step(4);
+    }
+
     /// Sends the turn as the input of one tick.
     static void Steer(tessera::net::ClientReplica& client, Turn turn) {
         const uint8_t byte = InputFromTurn(turn);
