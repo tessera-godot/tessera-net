@@ -84,3 +84,11 @@ target_include_directories(snake_server_tests PRIVATE ${TESSERA_NET_DIR}/tests)
 target_link_libraries(snake_server_tests PRIVATE snake_game)
 snake_warnings(snake_server_tests)
 add_test(NAME snake_server_tests COMMAND snake_server_tests)
+
+# A program that plays the game with bots and says how long a tick takes and how much is sent. It is not a test, but
+# a short run of it is registered, so that it keeps working.
+add_executable(snake_measure measure/measure.cpp)
+target_include_directories(snake_measure PRIVATE ${CMAKE_CURRENT_LIST_DIR}/tests)
+target_link_libraries(snake_measure PRIVATE snake_game)
+snake_warnings(snake_measure)
+add_test(NAME snake_measure_smoke COMMAND snake_measure --players=8 --ticks=60 --warmup=10)

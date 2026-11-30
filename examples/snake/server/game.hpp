@@ -26,6 +26,9 @@ namespace snake {
 struct GameOptions {
     Rules rules;
     uint64_t seed = 1;
+    /// What a player is sent: an average per second and a peak over ten seconds, in kilobits. 0 for no limit.
+    uint32_t rate_kbps = 256;
+    uint32_t peak_kbps = 512;
     /// When above zero, the game asks the host to stop after this many ticks.
     uint64_t stop_after_ticks = 0;
 };
@@ -40,7 +43,7 @@ public:
     /// The grid is flat, and a cell is about as wide as the range.
     static constexpr float kGridCell = 32.0f;
     static constexpr uint32_t kMaxVisible = 8192;
-    /// The most a player is sent: an average per second and a peak over ten seconds, in kilobits.
+    /// The most a player is sent, as `GameOptions` has it to begin with.
     static constexpr uint32_t kRateKbps = 256;
     static constexpr uint32_t kPeakKbps = 512;
     /// A head wins over the rest when the budget is short.

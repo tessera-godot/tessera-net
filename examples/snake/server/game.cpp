@@ -64,8 +64,8 @@ tessera::server::WorldSetup Game::DescribeWorld() {
     setup.grid = tessera::net::GridConfig{kGridCell, 1000.0f, kGridCell};
     setup.replication.max_visible_per_connection = kMaxVisible;
     // What a player is sent each second, and what wins when that is not enough: the heads.
-    setup.replication.rate_kbps = kRateKbps;
-    setup.replication.peak_kbps = kPeakKbps;
+    setup.replication.rate_kbps = options_.rate_kbps;
+    setup.replication.peak_kbps = options_.peak_kbps;
     setup.replication.type_weight[schema::kHeadType] = kHeadWeight;
     return setup;
 }
