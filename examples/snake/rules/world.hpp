@@ -103,6 +103,8 @@ private:
     void Spawn(PlayerId player);
     Snake MakeSnake(PlayerId player, Vec2 head, float heading, uint32_t score) const;
     void MoveSnakes(double dt_seconds);
+    void EatFood();
+    void MakeFood();
 
     Rules rules_;
     Rng rng_;

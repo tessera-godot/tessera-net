@@ -56,6 +56,7 @@ add_executable(snake_rules_tests
                tests/test_rules_config.cpp
                tests/test_rules_input.cpp
                tests/test_rules_rng.cpp
+               tests/test_world_eating.cpp
                tests/test_world_food.cpp
                tests/test_world_players.cpp
                ${SNAKE_TEST_SUPPORT})

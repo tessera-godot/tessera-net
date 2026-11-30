@@ -117,6 +117,61 @@ void World::Step(double dt_seconds) {
     }
     // 3, 4 and 5. Input, heads and bodies.
     MoveSnakes(dt_seconds);
+    // 7. Eating.
+    EatFood();
+    // 9. The world makes food again.
+    MakeFood();
+}
+
+void World::EatFood() {
+    if (foods_.empty() || snakes_.empty()) {
+        return;
+    }
+    // A piece goes to the nearest head within reach, and on a tie to the smallest id: the snakes are in order
+    // of id and only a strictly nearer head takes the piece from the one before it. The distance that eats is
+    // "this close or closer", where the distance that kills is "closer than".
+    const float reach = rules_.EatDistance() * rules_.EatDistance();
+    std::size_t kept = 0; // the pieces that stay are moved to the front, in their order
+    for (const Food& food : foods_) {
+        Snake* eater = nullptr;
+        float nearest = std::numeric_limits<float>::max();
+        for (auto& [player, snake] : snakes_) {
+            const float distance = DistanceSquared(snake.head, food.position);
+            if (distance <= reach && distance < nearest) {
+                nearest = distance;
+                eater = &snake;
+            }
+        }
+        if (eater == nullptr) {
+            foods_[kept++] = food;
+            continue;
+        }
+        const uint64_t score = static_cast<uint64_t>(eater->score) + food.value;
+        if (score > rules_.max_score) {
+            points_lost_ += score - rules_.max_score;
+        }
+        eater->score = static_cast<uint32_t>(std::min<uint64_t>(score, rules_.max_score));
+        events_.food_removed.push_back(food.id);
+    }
+    foods_.resize(kept);
+    // The body grows from the tail: a new segment starts on top of the last one.
+    for (auto& [player, snake] : snakes_) {
+        const uint32_t wanted = rules_.SegmentsFor(snake.score);
+        while (snake.body.size() < wanted) {
+            snake.body.push_back(snake.body.empty() ? snake.head : snake.body.back());
+        }
+    }
+}
+
+void World::MakeFood() {
+    const std::size_t lacking = foods_.size() < rules_.food_target ? rules_.food_target - foods_.size() : 0;
+    const std::size_t count = std::min<std::size_t>(lacking, rules_.food_spawn_per_tick);
+    for (std::size_t i = 0; i < count; ++i) {
+        const float x = rng_.Between(-rules_.half_size + 2.0f, rules_.half_size - 2.0f);
+        const float z = rng_.Between(-rules_.half_size + 2.0f, rules_.half_size - 2.0f);
+        AddFood(Vec2{x, z}, rules_.food_value);
+        points_spawned_ += rules_.food_value;
+    }
 }
 
 void World::MoveSnakes(double dt_seconds) {
