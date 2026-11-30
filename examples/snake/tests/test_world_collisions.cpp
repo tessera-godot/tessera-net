@@ -233,3 +233,16 @@ TESSERA_TEST(the_death_event_has_the_cause_and_the_score) {
         TESSERA_CHECK(killed.died[0].score == 5);
     }
 }
+
+TESSERA_TEST(a_head_put_beyond_the_border_dies_in_the_next_step) {
+    World world(ExactRules(), 12);
+    TESSERA_CHECK(!world.Teleport(1, Vec2{0.0f, 0.0f})); // nobody to move
+    world.PlaceSnake(1, Vec2{0.0f, 0.0f}, 0.0f, 3);
+    world.TakeEvents();
+    TESSERA_CHECK(world.Teleport(1, Vec2{250.0f, 0.0f}));
+    TESSERA_CHECK(Alive(world, 1)); // nothing happens until the step
+    world.Step(kExactStep);
+    TESSERA_CHECK(!Alive(world, 1));
+    const auto death = TakeDeath(world, 1);
+    TESSERA_CHECK(death.has_value() && death->cause == DeathCause::Border && death->score == 3);
+}

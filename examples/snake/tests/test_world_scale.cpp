@@ -4,8 +4,11 @@
 #include "test_support.hpp"
 #include "world_support.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <numbers>
 #include <set>
 #include <vector>
@@ -155,4 +158,31 @@ TESSERA_TEST(a_different_seed_changes_the_scale_run) {
     TESSERA_CHECK(first.digests.size() == 4 && other.digests.size() == 4);
     TESSERA_CHECK(first.digests != other.digests);
     TESSERA_CHECK(first.digests.back() != other.digests.back());
+}
+
+TESSERA_TEST(many_deaths_in_one_step_do_not_make_eating_slow) {
+    // 128 heads just beyond the border die in the same step, with 12,600 pieces of food lying around. Eating
+    // has to look at the snakes that stay, which here are none, and not at the list of the dead for every
+    // piece and snake. (The time is the only way to see it; the limit is many times what a step takes, and
+    // the best of five is used.)
+    Rules rules;
+    rules.food_target = 12600;
+    double best_ms = 1.0e9;
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        World world(rules, 41);
+        for (snake::PlayerId player = 0; player < 128; ++player) {
+            world.PlaceSnake(
+                player, Vec2{rules.half_size + 0.5f, -190.0f + 3.0f * static_cast<float>(player)}, 0.0f, 0);
+        }
+        world.TakeEvents();
+        const auto begin = std::chrono::steady_clock::now();
+        world.Step(kTick);
+        const double ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+        best_ms = std::min(best_ms, ms);
+        TESSERA_CHECK(world.SnakeCount() == 0);
+        TESSERA_CHECK(world.TakeEvents().died.size() == 128);
+    }
+    std::printf("  (the step with 128 deaths took %.1f ms at best)\n", best_ms);
+    TESSERA_CHECK(best_ms < 30.0);
 }

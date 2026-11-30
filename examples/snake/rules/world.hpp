@@ -91,6 +91,10 @@ public:
     /// Puts a snake of the player where the caller says, straight behind its head, and makes the player if it
     /// is new. Whatever snake the player had is gone. For setting up a scene.
     bool PlaceSnake(PlayerId player, Vec2 head, float heading, uint32_t score);
+    /// Moves the head of the snake of the player to a point, leaving the body where it is (it follows in the
+    /// next step). False when the player has no snake. For setting up a scene, such as a head beyond the
+    /// border.
+    bool Teleport(PlayerId player, Vec2 head);
     /// The snake of the player, or nothing if it has none.
     const Snake* FindSnake(PlayerId player) const;
     /// True when the player is waiting for a snake.

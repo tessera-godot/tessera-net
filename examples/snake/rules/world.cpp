@@ -46,11 +46,6 @@ float WrapAngle(float angle) {
     return angle;
 }
 
-bool IsDying(const std::vector<std::pair<PlayerId, DeathCause>>& dying, PlayerId player) {
-    return std::any_of(dying.begin(), dying.end(),
-                       [player](const auto& entry) { return entry.first == player; });
-}
-
 float DistanceSquared(Vec2 a, Vec2 b) {
     const float dx = a.x - b.x;
     const float dz = a.z - b.z;
@@ -218,18 +213,26 @@ void World::EatFood(const std::vector<std::pair<PlayerId, DeathCause>>& dying) {
     // of id and only a strictly nearer head takes the piece from the one before it. The distance that eats is
     // "this close or closer", where the distance that kills is "closer than".
     const float reach = rules_.EatDistance() * rules_.EatDistance();
+    // The snakes that can eat, found once: both lists are in order of id, so one walk through them is enough.
+    std::vector<Snake*> eaters;
+    eaters.reserve(snakes_.size());
+    auto dead = dying.begin();
+    for (auto& [player, snake] : snakes_) {
+        if (dead != dying.end() && dead->first == player) {
+            ++dead;
+            continue;
+        }
+        eaters.push_back(&snake);
+    }
     std::size_t kept = 0; // the pieces that stay are moved to the front, in their order
     for (const Food& food : foods_) {
         Snake* eater = nullptr;
         float nearest = std::numeric_limits<float>::max();
-        for (auto& [player, snake] : snakes_) {
-            if (IsDying(dying, player)) {
-                continue;
-            }
-            const float distance = DistanceSquared(snake.head, food.position);
+        for (Snake* snake : eaters) {
+            const float distance = DistanceSquared(snake->head, food.position);
             if (distance <= reach && distance < nearest) {
                 nearest = distance;
-                eater = &snake;
+                eater = snake;
             }
         }
         if (eater == nullptr) {
@@ -349,6 +352,15 @@ bool World::PlaceSnake(PlayerId player, Vec2 head, float heading, uint32_t score
     snakes_[player] = MakeSnake(player, head, heading, score);
     points_spawned_ += snakes_[player].score;
     events_.born.push_back(player);
+    return true;
+}
+
+bool World::Teleport(PlayerId player, Vec2 head) {
+    const auto found = snakes_.find(player);
+    if (found == snakes_.end()) {
+        return false;
+    }
+    found->second.head = head;
     return true;
 }
 

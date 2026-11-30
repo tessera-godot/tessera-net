@@ -7,7 +7,9 @@
 //
 // Settings (all `--key=value`): players, ticks, warmup, score (the score each snake starts with), half-size
 // (meters), food (pieces lying around; by default in proportion to the area), rate-kbps (0 for no limit on
-// what a player is sent), kill-all-at (a tick, counted from the end of the warmup, at which every snake dies)
+// what a player is sent), kill-all-at (a tick, counted from the end of the warmup, at which every snake is
+// killed from outside the step) or border-kill-at (the same tick, but every head is put beyond the border, so
+// that the step itself kills them all: the collisions, the eating and the deaths are in the time of the step)
 // and seed.
 #include "arena.hpp"
 #include "server/game.hpp"
@@ -40,7 +42,8 @@ struct Settings {
     int64_t food = -1; // -1: in proportion to the area
     uint32_t rate_kbps = 256;
     bool rate_given = false;
-    int64_t kill_all_at = -1; // -1: never
+    int64_t kill_all_at = -1;    // -1: never
+    bool kill_by_border = false; // the kill is a head put beyond the border, so the step itself kills
     uint64_t seed = 1;
 };
 
@@ -80,8 +83,9 @@ bool ParseSettings(int argc, char** argv, Settings* settings) {
         } else if (key == "rate-kbps") {
             settings->rate_kbps = static_cast<uint32_t>(value);
             settings->rate_given = true;
-        } else if (key == "kill-all-at") {
+        } else if (key == "kill-all-at" || key == "border-kill-at") {
             settings->kill_all_at = static_cast<int64_t>(value);
+            settings->kill_by_border = key == "border-kill-at";
         } else if (key == "seed") {
             settings->seed = static_cast<uint64_t>(value);
         } else {
@@ -187,6 +191,17 @@ double Milliseconds(Clock::time_point from, Clock::time_point to) {
     return std::chrono::duration<double, std::milli>(to - from).count();
 }
 
+// Kills every snake: from outside the step, or by a head beyond the border that the step finds.
+void KillEveryone(snake::World& world, const Settings& settings, const std::vector<uint32_t>& players) {
+    for (const uint32_t player : players) {
+        if (!settings.kill_by_border) {
+            world.Kill(player);
+        } else if (const snake::Snake* snake = world.FindSnake(player)) {
+            world.Teleport(player, snake::Vec2{world.GetRules().half_size + 0.5f, snake->head.z});
+        }
+    }
+}
+
 // The first pass: only the rules.
 void MeasureRules(const Settings& settings) {
     const snake::GameOptions options = OptionsFor(settings);
@@ -195,6 +210,10 @@ void MeasureRules(const Settings& settings) {
     for (uint32_t player = 0; player < settings.players; ++player) {
         world.AddPlayer(player);
         bots.emplace_back(player);
+    }
+    std::vector<uint32_t> ids;
+    for (uint32_t player = 0; player < settings.players; ++player) {
+        ids.push_back(player);
     }
     Timings steps;
     double kill_step_ms = -1.0;
@@ -213,9 +232,7 @@ void MeasureRules(const Settings& settings) {
                               static_cast<int64_t>(tick - settings.warmup) == settings.kill_all_at;
         const Clock::time_point begin = Clock::now();
         if (kill_now) {
-            for (uint32_t player = 0; player < settings.players; ++player) {
-                world.Kill(player);
-            }
+            KillEveryone(world, settings, ids);
         }
         world.Step(kTick);
         const double elapsed = Milliseconds(begin, Clock::now());
@@ -281,9 +298,11 @@ void MeasureServer(const Settings& settings) {
         std::size_t food_before = 0;
         uint64_t bytes_before = 0;
         if (kill_now) {
+            std::vector<uint32_t> ids;
             for (const auto& client : arena.clients) {
-                arena.GetWorld().Kill(client->ConnectionId());
+                ids.push_back(client->ConnectionId());
             }
+            KillEveryone(arena.GetWorld(), settings, ids);
             entities_before = arena.game.HeadEntityCount() + arena.game.SegmentEntityCount();
             food_before = arena.game.FoodEntityCount();
             bytes_before = arena.network.Server().Stats().bytes_sent;
