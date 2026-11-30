@@ -44,7 +44,8 @@ endfunction()
 # The rules of the game: plain C++, no network and no clock.
 add_library(snake_rules STATIC
             rules/rng.cpp
-            rules/rules.cpp)
+            rules/rules.cpp
+            rules/world.cpp)
 target_include_directories(snake_rules PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 snake_warnings(snake_rules)
 
@@ -55,6 +56,7 @@ add_executable(snake_rules_tests
                tests/test_rules_config.cpp
                tests/test_rules_input.cpp
                tests/test_rules_rng.cpp
+               tests/test_world_food.cpp
                ${SNAKE_TEST_SUPPORT})
 target_include_directories(snake_rules_tests PRIVATE ${TESSERA_NET_DIR}/tests)
 target_link_libraries(snake_rules_tests PRIVATE snake_rules)
