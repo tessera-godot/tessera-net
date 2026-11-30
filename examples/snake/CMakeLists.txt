@@ -74,3 +74,12 @@ add_library(snake_game STATIC
 target_include_directories(snake_game PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 target_link_libraries(snake_game PUBLIC snake_rules snake_schema tessera_server)
 snake_warnings(snake_game)
+
+# The server tests: the game on a simulated network, with simulated players.
+add_executable(snake_server_tests
+               tests/test_game_basics.cpp
+               ${SNAKE_TEST_SUPPORT})
+target_include_directories(snake_server_tests PRIVATE ${TESSERA_NET_DIR}/tests)
+target_link_libraries(snake_server_tests PRIVATE snake_game)
+snake_warnings(snake_server_tests)
+add_test(NAME snake_server_tests COMMAND snake_server_tests)
