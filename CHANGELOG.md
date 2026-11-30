@@ -26,13 +26,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The option `TESSERA_TEST_SCHEMA_PROJECT` (off by default) adds the test `tessera_schema_in_a_project`: it copies the
   example, builds it as a project of its own that has this repository as a folder, checks that the script the build writes
   is the one kept in the example, and that `--check` follows a change in the schema file. It takes about a minute
-  (54 s in Debug and 60 s in Release on a Windows machine), and the CI turns it on in a few of the jobs
+  (about 44 s in Debug and 48 s in Release on a Windows machine), and the CI turns it on in a few of the jobs
   that build the server (see `CONTRIBUTING.md`).
 - An example game, `examples/snake`: a multiplayer snake server written from that guide, as a project of its own. It has a
   schema file with three types (`head`, `segment` and `food`; a body is one entity for each segment), the rules as a
   library with no network and no clock, the game for `ServerHost` (`snake::Game`), tests of the rules and of the server
   with simulated players, and a program that plays it with bots and prints how long a tick takes and how much is sent.
-  There is no client for it yet. With `-DSNAKE_WITH_ENET=ON` it also builds a server and a terminal client over ENet.
+  There is no Godot client for it yet. With `-DSNAKE_WITH_ENET=ON` it also builds a server and a terminal client over ENet.
 - A second test under `TESSERA_TEST_SCHEMA_PROJECT`, `tessera_snake_in_a_project`: it builds `examples/snake` as a project of
   its own, runs its three tests, and checks that the script the build writes is the one kept in the example. Nothing else
   changed: the counts of the test programs are the same, no message, no protocol version (still 3), no hash, and nothing
