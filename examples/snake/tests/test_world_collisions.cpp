@@ -171,11 +171,12 @@ TESSERA_TEST(a_snake_of_one_segment_can_be_hit) {
     TESSERA_CHECK(death.has_value() && death->cause == DeathCause::Body);
 }
 
-TESSERA_TEST(a_head_cannot_pass_between_two_segments) {
-    // With the exact rules a snake moves exactly one spacing a step, so after the step the segments of B are
-    // on the same marks as before, a meter apart. A head that crosses the body from the side at any height
-    // from one mark to the next, the middle between two segments included, is within a meter of one of them
-    // and dies.
+TESSERA_TEST(the_body_has_no_hole_between_two_segments) {
+    // This is about the body, not about how fast a head goes: with the exact rules a snake moves exactly one
+    // spacing a step, so after the step the segments of B are on the same marks as before, a meter apart. A
+    // head that sits at any height from one mark to the next, the middle between two segments included, is
+    // within a meter of a segment and dies. (A head that goes through a body at the speed of the real game,
+    // step by step, is `head_hitting_another_body_dies_and_the_other_lives`.)
     int survived = 0;
     for (int i = 0; i <= 16; ++i) {
         World world(ExactRules(), 9);

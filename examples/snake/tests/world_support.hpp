@@ -10,7 +10,8 @@ namespace snake::test {
 
 /// A step of time, and rules, that make every number of a head that looks along +x exact in binary: the head
 /// moves 1.0 m a step, the distances are 0.5, 0.75, 1.0, and the tests can put a head exactly on a limit.
-/// Only a heading of zero is used with them, because the cosine of a right angle is not exact.
+/// A heading of zero gives exact numbers. A heading of a quarter turn (the cosine is off by 4e-8) is used
+/// too, but only where the test leaves a margin larger than that.
 inline constexpr double kExactStep = 0.125;
 
 inline Rules ExactRules() {
