@@ -308,3 +308,47 @@ TESSERA_TEST(events_born_are_listed_once_and_taken) {
     world.Step(kTick);
     TESSERA_CHECK(world.TakeEvents().born.empty());
 }
+
+TESSERA_TEST(a_scripted_run_is_deterministic) {
+    // The same run twice, the second time with the players joining in the opposite order.
+    const auto turn_for = [](int tick, snake::PlayerId player) {
+        const int phase = (tick / 7 + static_cast<int>(player)) % 3;
+        return phase == 0 ? Turn::Left : (phase == 1 ? Turn::Straight : Turn::Right);
+    };
+    const auto run = [&](uint64_t seed, bool reversed, int extra_turn_at, std::vector<uint64_t>* digests) {
+        World world(Rules{}, seed);
+        if (reversed) {
+            for (snake::PlayerId player = 4; player >= 1; --player) {
+                world.AddPlayer(player);
+            }
+        } else {
+            for (snake::PlayerId player = 1; player <= 4; ++player) {
+                world.AddPlayer(player);
+            }
+        }
+        for (int tick = 0; tick < 300; ++tick) {
+            for (snake::PlayerId player = 1; player <= 4; ++player) {
+                world.SetTurn(player, turn_for(tick, player));
+            }
+            if (tick == extra_turn_at) {
+                world.SetTurn(1, Turn::Left);
+            }
+            world.Step(kTick);
+            if ((tick + 1) % 50 == 0) {
+                digests->push_back(world.Digest());
+            }
+        }
+    };
+    std::vector<uint64_t> forward;
+    std::vector<uint64_t> backward;
+    std::vector<uint64_t> other_seed;
+    std::vector<uint64_t> one_more_turn;
+    run(5, false, -1, &forward);
+    run(5, true, -1, &backward);
+    run(6, false, -1, &other_seed);
+    run(5, false, 110, &one_more_turn);
+    TESSERA_CHECK(forward.size() == 6);
+    TESSERA_CHECK(forward == backward);
+    TESSERA_CHECK(forward.back() != other_seed.back());
+    TESSERA_CHECK(forward.back() != one_more_turn.back());
+}
