@@ -16,7 +16,8 @@ using snake::test::kExactStep;
 
 namespace {
 
-// A world with one snake whose head is at the origin and looks along +x: it is at (1, 0) after one exact step.
+// A world with one snake whose head is at the origin and looks along +x: it is at (1, 0) after one exact
+// step.
 World OneSnake(const Rules& rules, uint32_t score = 0) {
     World world(rules, 1);
     world.PlaceSnake(1, Vec2{0.0f, 0.0f}, 0.0f, score);
@@ -35,7 +36,8 @@ TESSERA_TEST(head_eats_food_inside_the_eat_distance) {
     TESSERA_CHECK(snake != nullptr && snake->head.x == 1.0f && snake->head.z == 0.0f);
     TESSERA_CHECK(world.Foods().empty());
     const snake::Events events = world.TakeEvents();
-    TESSERA_CHECK(events.food_removed.size() == 1 && !events.food_removed.empty() && events.food_removed[0] == id);
+    TESSERA_CHECK(events.food_removed.size() == 1 && !events.food_removed.empty() &&
+                  events.food_removed[0] == id);
 }
 
 TESSERA_TEST(food_just_outside_the_eat_distance_stays) {
@@ -49,8 +51,8 @@ TESSERA_TEST(food_just_outside_the_eat_distance_stays) {
 }
 
 TESSERA_TEST(food_at_exactly_the_eat_distance_is_eaten) {
-    // Eating is "this close or closer" (<=), where dying is "closer than" (<): a head that is exactly at the distance
-    // takes the food.
+    // Eating is "this close or closer" (<=), where dying is "closer than" (<): a head that is exactly at the
+    // distance takes the food.
     World world = OneSnake(ExactRules());
     world.AddFood(Vec2{1.75f, 0.0f}, 1); // exactly 0.75 from the head
     world.Step(kExactStep);
