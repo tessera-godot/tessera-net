@@ -86,8 +86,10 @@ TESSERA_TEST(spawn_keeps_its_distance_from_other_snakes) {
     snake::PlayerId next = 1000;
     for (int i = 0; i < 9; ++i) {
         for (int j = 0; j < 9; ++j) {
-            world.PlaceSnake(next++, Vec2{-160.0f + 40.0f * static_cast<float>(i), -160.0f + 40.0f * static_cast<float>(j)},
-                             0.0f, 0);
+            world.PlaceSnake(
+                next++,
+                Vec2{-160.0f + 40.0f * static_cast<float>(i), -160.0f + 40.0f * static_cast<float>(j)}, 0.0f,
+                0);
         }
     }
     int too_close = 0;
@@ -139,7 +141,8 @@ TESSERA_TEST(first_step_after_joining_spawns_and_moves_in_the_same_step) {
     TESSERA_CHECK(snake != nullptr);
     if (snake != nullptr && !snake->body.empty()) {
         TESSERA_CHECK(Near(Distance(snake->head, snake->body[0]), 1.0f, 1e-4f));
-        const float direction = std::atan2(snake->head.z - snake->body[0].z, snake->head.x - snake->body[0].x);
+        const float direction =
+            std::atan2(snake->head.z - snake->body[0].z, snake->head.x - snake->body[0].x);
         float difference = std::fabs(direction - snake->heading);
         difference = std::min(difference, 2.0f * kPi - difference);
         TESSERA_CHECK(difference < 1e-3f);
