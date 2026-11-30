@@ -50,6 +50,28 @@ Game::Game(GameOptions options) : options_(std::move(options)) {
     if (!schema::AddGeneratedTypes(schema_, &error)) {
         throw std::logic_error("snake game: the schema does not build: " + error);
     }
+    // What the rules can make has to fit in the columns of the schema, or the numbers would be cut on the way
+    // out.
+    const Rules& rules = options_.rules;
+    const std::string problem = rules.Validate();
+    if (!problem.empty()) {
+        throw std::invalid_argument("snake game: " + problem);
+    }
+    const uint32_t pieces = std::max<uint32_t>(1, std::min(rules.max_segments, rules.max_food_per_death));
+    const uint64_t biggest_piece = (static_cast<uint64_t>(rules.max_score) + pieces - 1) / pieces;
+    if (static_cast<int64_t>(rules.max_score) > schema::kHeadScoreMax) {
+        throw std::invalid_argument("snake game: max_score does not fit in the score of the schema");
+    }
+    if (static_cast<int64_t>(biggest_piece) > schema::kFoodValueMax ||
+        static_cast<int64_t>(rules.food_value) > schema::kFoodValueMax) {
+        throw std::invalid_argument(
+            "snake game: a piece of food of a dead snake could be worth more than the value of "
+            "the schema holds (raise max_food_per_death or lower max_score)");
+    }
+    if (static_cast<double>(rules.half_size) + 20.0 > static_cast<double>(schema::kHeadPositionRange)) {
+        throw std::invalid_argument(
+            "snake game: the world does not fit in the range of the positions of the schema");
+    }
 }
 
 tessera::server::WorldSetup Game::DescribeWorld() {
@@ -90,8 +112,9 @@ void Game::OnStart(tessera::server::ServerContext& context) {
 }
 
 void Game::OnTick(double dt_seconds) {
-    // 1. What the callbacks queued: players that came and went. Everything that makes or removes entities is
-    // done here, at the start of the tick, and never in a callback.
+    // 1. What the callbacks queued: players that came and went. The entities are made and removed in this
+    // function (the ones of the snakes that were born or died, after the step of the world below) and never
+    // in a callback.
     for (const Command& command : commands_) {
         if (command.kind == Command::Kind::Join) {
             world_->AddPlayer(command.player);
@@ -317,6 +340,10 @@ bool Game::EntitiesMatchWorld() const {
         }
     }
     if (entities_.size() != snakes || heads_->AliveCount() != snakes || segments_->AliveCount() != segments) {
+        return false;
+    }
+    // Nothing is left in the grid that is not an entity, and every entity is in it.
+    if (context_->grid.EntityCount() != snakes + segments + world_->Foods().size()) {
         return false;
     }
     if (foods_->AliveCount() != world_->Foods().size() || food_parts_.size() != world_->Foods().size()) {

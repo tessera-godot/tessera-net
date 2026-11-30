@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <stdexcept>
 #include <vector>
 
 using namespace snake;
@@ -200,4 +201,27 @@ TESSERA_TEST(the_other_player_is_seen_when_near_and_not_when_far) {
     TESSERA_CHECK(arena.HeadOf(a, b_id).IsNull());
     arena.Step(40);
     TESSERA_CHECK(!arena.HeadOf(a, b_id).IsNull());
+}
+
+TESSERA_TEST(rules_that_do_not_fit_the_schema_are_refused) {
+    const auto refused = [](const GameOptions& options) {
+        try {
+            Game game(options);
+        } catch (const std::invalid_argument&) {
+            return true;
+        }
+        return false;
+    };
+    TESSERA_CHECK(!refused(GameOptions{}));
+    GameOptions one_segment;
+    one_segment.rules.max_segments =
+        1; // a snake of 65,535 points could leave one piece worth more than 4,095
+    TESSERA_CHECK(refused(one_segment));
+    GameOptions big_world;
+    big_world.rules.half_size = 300.0f; // beyond the range of the positions
+    big_world.rules.spawn_margin = 24.0f;
+    TESSERA_CHECK(refused(big_world));
+    GameOptions bad_rules;
+    bad_rules.rules.speed = 0.0f;
+    TESSERA_CHECK(refused(bad_rules));
 }
