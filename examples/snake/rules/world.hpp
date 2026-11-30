@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <map>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace snake {
@@ -32,9 +33,27 @@ struct Snake {
     uint32_t idle_ticks = 0; ///< Ticks since the last `SetTurn`.
 };
 
+/// Why a snake died.
+enum class DeathCause : uint8_t {
+    Border,       ///< The head went beyond the edge of the world.
+    Body,         ///< The head ran into the body of another snake.
+    HeadOn,       ///< Two heads met; both die.
+    Disconnected, ///< The player left.
+    Killed        ///< `World::Kill`, for the server or a test to use.
+};
+
+/// A snake that died.
+struct Death {
+    PlayerId owner = 0;
+    DeathCause cause = DeathCause::Killed;
+    uint32_t score = 0;  ///< What it had when it died.
+    uint32_t pieces = 0; ///< How many pieces of food it left.
+};
+
 /// What happened since the last `TakeEvents`, in the order the server has to apply it.
 struct Events {
     std::vector<PlayerId> born;
+    std::vector<Death> died;
     std::vector<Food> food_added;
     std::vector<uint32_t> food_removed;
 };
@@ -65,6 +84,9 @@ public:
     void SetTurn(PlayerId player, Turn turn);
     /// Moves the world forward by `dt_seconds`.
     void Step(double dt_seconds);
+
+    /// Kills the snake of the player, as if it had died on its own. False when the player has no snake.
+    bool Kill(PlayerId player);
 
     /// Puts a snake of the player where the caller says, straight behind its head, and makes the player if it
     /// is new. Whatever snake the player had is gone. For setting up a scene.
@@ -103,7 +125,9 @@ private:
     void Spawn(PlayerId player);
     Snake MakeSnake(PlayerId player, Vec2 head, float heading, uint32_t score) const;
     void MoveSnakes(double dt_seconds);
-    void EatFood();
+    std::vector<std::pair<PlayerId, DeathCause>> FindCollisions() const;
+    void EatFood(const std::vector<std::pair<PlayerId, DeathCause>>& dying);
+    void KillSnake(PlayerId player, DeathCause cause);
     void MakeFood();
 
     Rules rules_;

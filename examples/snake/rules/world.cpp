@@ -46,6 +46,11 @@ float WrapAngle(float angle) {
     return angle;
 }
 
+bool IsDying(const std::vector<std::pair<PlayerId, DeathCause>>& dying, PlayerId player) {
+    return std::any_of(dying.begin(), dying.end(),
+                       [player](const auto& entry) { return entry.first == player; });
+}
+
 float DistanceSquared(Vec2 a, Vec2 b) {
     const float dx = a.x - b.x;
     const float dz = a.z - b.z;
@@ -117,13 +122,75 @@ void World::Step(double dt_seconds) {
     }
     // 3, 4 and 5. Input, heads and bodies.
     MoveSnakes(dt_seconds);
-    // 7. Eating.
-    EatFood();
+    // 6. Collisions, all of them against where everybody is now and all decided before anybody dies, so that
+    // two snakes that run into each other die together.
+    const std::vector<std::pair<PlayerId, DeathCause>> dying = FindCollisions();
+    // 7. Eating, by the snakes that are not about to die.
+    EatFood(dying);
+    // 8. The deaths.
+    for (const auto& [player, cause] : dying) {
+        KillSnake(player, cause);
+    }
     // 9. The world makes food again.
     MakeFood();
 }
 
-void World::EatFood() {
+std::vector<std::pair<PlayerId, DeathCause>> World::FindCollisions() const {
+    // The distances that kill are "closer than" (<), where the distance that eats is "this close or closer"
+    // (<=).
+    const float kill = rules_.KillDistance() * rules_.KillDistance();
+    const float head_on = rules_.HeadOnDistance() * rules_.HeadOnDistance();
+    std::vector<std::pair<PlayerId, DeathCause>> dying;
+    for (const auto& [player, snake] : snakes_) {
+        // The border: strictly beyond it.
+        if (std::fabs(snake.head.x) > rules_.half_size || std::fabs(snake.head.z) > rules_.half_size) {
+            dying.emplace_back(player, DeathCause::Border);
+            continue;
+        }
+        // The other snakes, never this one: its own body is harmless.
+        bool dead = false;
+        for (const auto& [other, found] : snakes_) {
+            if (other != player && DistanceSquared(snake.head, found.head) < head_on) {
+                dying.emplace_back(player, DeathCause::HeadOn);
+                dead = true;
+                break;
+            }
+        }
+        for (auto other = snakes_.begin(); !dead && other != snakes_.end(); ++other) {
+            if (other->first == player) {
+                continue;
+            }
+            for (const Vec2& segment : other->second.body) {
+                if (DistanceSquared(snake.head, segment) < kill) {
+                    dying.emplace_back(player, DeathCause::Body);
+                    dead = true;
+                    break;
+                }
+            }
+        }
+    }
+    return dying;
+}
+
+void World::KillSnake(PlayerId player, DeathCause cause) {
+    const auto found = snakes_.find(player);
+    if (found == snakes_.end()) {
+        return;
+    }
+    events_.died.push_back(Death{player, cause, found->second.score, 0});
+    snakes_.erase(found);
+    waiting_[player] = rules_.respawn_ticks;
+}
+
+bool World::Kill(PlayerId player) {
+    if (!snakes_.contains(player)) {
+        return false;
+    }
+    KillSnake(player, DeathCause::Killed);
+    return true;
+}
+
+void World::EatFood(const std::vector<std::pair<PlayerId, DeathCause>>& dying) {
     if (foods_.empty() || snakes_.empty()) {
         return;
     }
@@ -136,6 +203,9 @@ void World::EatFood() {
         Snake* eater = nullptr;
         float nearest = std::numeric_limits<float>::max();
         for (auto& [player, snake] : snakes_) {
+            if (IsDying(dying, player)) {
+                continue;
+            }
             const float distance = DistanceSquared(snake.head, food.position);
             if (distance <= reach && distance < nearest) {
                 nearest = distance;
