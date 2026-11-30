@@ -67,3 +67,10 @@ target_include_directories(snake_rules_tests PRIVATE ${TESSERA_NET_DIR}/tests)
 target_link_libraries(snake_rules_tests PRIVATE snake_rules)
 snake_warnings(snake_rules_tests)
 add_test(NAME snake_rules_tests COMMAND snake_rules_tests)
+
+# The game for the server: the rules, the entities that follow them, and what the replication layer needs to know.
+add_library(snake_game STATIC
+            server/game.cpp)
+target_include_directories(snake_game PUBLIC ${CMAKE_CURRENT_LIST_DIR})
+target_link_libraries(snake_game PUBLIC snake_rules snake_schema tessera_server)
+snake_warnings(snake_game)
