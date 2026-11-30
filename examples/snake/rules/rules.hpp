@@ -57,9 +57,8 @@ struct Rules {
     uint32_t SegmentsFor(uint32_t score) const;
     /// Meters from the first segment to the last one.
     float BodyLength(uint32_t score) const;
-    /// The longest step of time, in seconds, for which a head cannot jump over a segment: two bodies that
-    /// come at each other close in on `2 * speed * dt` meters in one step, and that has to stay under
-    /// `KillDistance()`.
+    /// The longest step of time, in seconds, for which a head cannot jump over a body without being near a
+    /// segment: see the comment in rules.cpp.
     float MaxSafeStep() const;
     /// Empty when the rules can be played, otherwise "<field>: <what is wrong>" for the first field that is
     /// wrong.

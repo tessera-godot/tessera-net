@@ -34,6 +34,8 @@ TESSERA_TEST(rules_validate_names_the_field) {
         {"speed", [](Rules& r) { r.speed = 0.0f; }},
         {"turn_rate", [](Rules& r) { r.turn_rate = 0.0f; }},
         {"spacing", [](Rules& r) { r.spacing = 0.0f; }},
+        {"spacing",
+         [](Rules& r) { r.spacing = 2.0f; }}, // as wide as the two radii: a head could pass between
         {"head_radius", [](Rules& r) { r.head_radius = 0.0f; }},
         {"segment_radius", [](Rules& r) { r.segment_radius = -1.0f; }},
         {"food_radius", [](Rules& r) { r.food_radius = 0.0f; }},
@@ -95,4 +97,16 @@ TESSERA_TEST(rules_max_safe_step_keeps_a_head_from_crossing_a_segment) {
     const Rules rules;
     TESSERA_CHECK(Near(rules.MaxSafeStep(), 1.0f / 12.0f, 1e-6f));
     TESSERA_CHECK(2.0f * rules.speed * rules.MaxSafeStep() <= rules.KillDistance() + 1e-6f);
+}
+
+TESSERA_TEST(rules_max_safe_step_follows_a_wide_spacing) {
+    // With segments 1.95 m apart, a head that crosses the body half way between two segments is 0.975 m from
+    // both, and a disc of 1.0 m covers only 0.447 m of its way there: the step has to be shorter than with a
+    // close body.
+    Rules rules;
+    rules.spacing = 1.95f;
+    TESSERA_CHECK(rules.Validate().empty());
+    const float chord = 2.0f * std::sqrt(1.0f - 0.975f * 0.975f);
+    TESSERA_CHECK(2.0f * rules.speed * rules.MaxSafeStep() <= chord + 1e-5f);
+    TESSERA_CHECK(rules.MaxSafeStep() < Rules{}.MaxSafeStep());
 }

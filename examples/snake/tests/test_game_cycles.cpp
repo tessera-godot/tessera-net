@@ -266,6 +266,19 @@ TESSERA_TEST(a_tick_rate_that_could_tunnel_is_refused_and_stop_after_stops) {
         TESSERA_CHECK(refused);
     }
     {
+        // A body with holes in it needs a shorter step, and 12 Hz is too slow for it.
+        GameOptions options = QuietOptions();
+        options.rules.spacing = 1.95f;
+        Arena arena(options, 16, 12);
+        bool refused = false;
+        try {
+            arena.host->Step();
+        } catch (const std::invalid_argument&) {
+            refused = true;
+        }
+        TESSERA_CHECK(refused);
+    }
+    {
         Arena arena(QuietOptions(), 16, 12); // the lowest that works
         arena.Step(2);
         TESSERA_CHECK(!arena.host->StopRequested());

@@ -2,6 +2,7 @@
 #include "rules/rules.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace snake {
 
@@ -29,7 +30,15 @@ float Rules::BodyLength(uint32_t score) const {
 }
 
 float Rules::MaxSafeStep() const {
-    return KillDistance() / (2.0f * speed);
+    // Two bodies that come at each other close in by 2 * speed * dt in a step. That has to stay under the
+    // distance that kills, and also under the part of the way across the body that the discs of two segments
+    // cover at the point half way between them: 2 * sqrt(K^2 - (spacing / 2)^2), which is the smaller one
+    // when the segments are far apart. (`Validate` keeps the spacing under 2 * K, or there would be no such
+    // part at all.)
+    const float k = KillDistance();
+    const float half_gap = spacing * 0.5f;
+    const float covered = 2.0f * std::sqrt(std::max(0.0f, k * k - half_gap * half_gap));
+    return std::min(k, covered) / (2.0f * speed);
 }
 
 std::string Rules::Validate() const {
@@ -53,6 +62,10 @@ std::string Rules::Validate() const {
     }
     if (!(food_radius > 0.0f)) {
         return "food_radius: must be above zero";
+    }
+    if (spacing >= 2.0f * KillDistance()) {
+        return "spacing: must be less than twice the distance that kills, or a head could pass between two "
+               "segments";
     }
     if (points_per_segment == 0) {
         return "points_per_segment: must be at least 1";
