@@ -336,6 +336,8 @@ void World::Spawn(PlayerId player) {
     }
     const float heading = rng_.Between(-kPi, kPi);
     snakes_[player] = MakeSnake(player, best, heading, rules_.spawn_score);
+    // A snake that is born with points brings them into the world.
+    points_spawned_ += snakes_[player].score;
     events_.born.push_back(player);
 }
 
@@ -345,6 +347,7 @@ bool World::PlaceSnake(PlayerId player, Vec2 head, float heading, uint32_t score
     }
     waiting_.erase(player);
     snakes_[player] = MakeSnake(player, head, heading, score);
+    points_spawned_ += snakes_[player].score;
     events_.born.push_back(player);
     return true;
 }

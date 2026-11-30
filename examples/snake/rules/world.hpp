@@ -112,7 +112,8 @@ public:
     uint64_t Digest() const noexcept;
     /// The points that are in the world: the scores of the snakes and the values of the food.
     uint64_t TotalPoints() const noexcept;
-    /// The points of the food that the game itself made, the first food included.
+    /// The points that the game itself made: the food it lays around, the first food included, and the score
+    /// a snake is born with.
     uint64_t PointsSpawned() const noexcept {
         return points_spawned_;
     }
