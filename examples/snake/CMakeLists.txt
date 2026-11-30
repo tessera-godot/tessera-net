@@ -31,3 +31,30 @@ tessera_schema_generate(snake_schema
                         NAMESPACE snake::schema
                         GDSCRIPT godot/snake_schema.gd
                         CLASS SnakeSchema)
+
+# Warnings for the code of the game.
+function(snake_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+
+# The rules of the game: plain C++, no network and no clock.
+add_library(snake_rules STATIC
+            rules/rules.cpp)
+target_include_directories(snake_rules PUBLIC ${CMAKE_CURRENT_LIST_DIR})
+snake_warnings(snake_rules)
+
+# The tests use the small test framework and the guard against dialogs of this repository's tests folder.
+set(SNAKE_TEST_SUPPORT ${TESSERA_NET_DIR}/tests/test_main.cpp ${TESSERA_NET_DIR}/tests/server/server_test_guard.cpp)
+
+add_executable(snake_rules_tests
+               tests/test_rules_config.cpp
+               tests/test_rules_input.cpp
+               ${SNAKE_TEST_SUPPORT})
+target_include_directories(snake_rules_tests PRIVATE ${TESSERA_NET_DIR}/tests)
+target_link_libraries(snake_rules_tests PRIVATE snake_rules)
+snake_warnings(snake_rules_tests)
+add_test(NAME snake_rules_tests COMMAND snake_rules_tests)
