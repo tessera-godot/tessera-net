@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "rules/world.hpp"
 
+#include <algorithm>
 #include <bit>
+#include <cmath>
+#include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <utility>
 
@@ -29,6 +33,25 @@ private:
     uint64_t hash_ = 0xCBF29CE484222325ull;
 };
 
+constexpr float kPi = std::numbers::pi_v<float>;
+
+/// An angle brought back into -pi to pi.
+float WrapAngle(float angle) {
+    while (angle > kPi) {
+        angle -= 2.0f * kPi;
+    }
+    while (angle < -kPi) {
+        angle += 2.0f * kPi;
+    }
+    return angle;
+}
+
+float DistanceSquared(Vec2 a, Vec2 b) {
+    const float dx = a.x - b.x;
+    const float dz = a.z - b.z;
+    return dx * dx + dz * dz;
+}
+
 } // namespace
 
 World::World(const Rules& rules, uint64_t seed) : rules_(rules), rng_(seed) {
@@ -54,6 +77,155 @@ uint32_t World::AddFood(Vec2 position, uint32_t value) {
     return food.id;
 }
 
+bool World::AddPlayer(PlayerId player) {
+    if (player > kMaxPlayerId || snakes_.contains(player) || waiting_.contains(player)) {
+        return false;
+    }
+    waiting_[player] = 0; // it gets its snake at the start of the next step
+    return true;
+}
+
+bool World::RemovePlayer(PlayerId player) {
+    return waiting_.erase(player) > 0;
+}
+
+void World::SetTurn(PlayerId player, Turn turn) {
+    const auto found = snakes_.find(player);
+    if (found == snakes_.end()) {
+        return;
+    }
+    found->second.turn = turn;
+    found->second.idle_ticks = 0;
+}
+
+void World::Step(double dt_seconds) {
+    // 1. The clock.
+    ++tick_;
+    // 2. Births: the new players and the ones whose wait is over, from the smallest id.
+    std::vector<PlayerId> ready;
+    for (auto& [player, remaining] : waiting_) {
+        if (remaining > 0) {
+            --remaining;
+        }
+        if (remaining == 0) {
+            ready.push_back(player);
+        }
+    }
+    for (const PlayerId player : ready) {
+        waiting_.erase(player);
+        Spawn(player);
+    }
+    // 3, 4 and 5. Input, heads and bodies.
+    MoveSnakes(dt_seconds);
+}
+
+void World::MoveSnakes(double dt_seconds) {
+    const float step = static_cast<float>(static_cast<double>(rules_.speed) * dt_seconds);
+    const float turn = static_cast<float>(static_cast<double>(rules_.turn_rate) * dt_seconds);
+    for (auto& [player, snake] : snakes_) {
+        // 3. A turn that is not asked for again does not last.
+        if (++snake.idle_ticks > rules_.input_timeout_ticks) {
+            snake.turn = Turn::Straight;
+        }
+        snake.heading = WrapAngle(snake.heading + static_cast<float>(static_cast<int>(snake.turn)) * turn);
+        // 4. The head walks.
+        snake.head.x += std::cos(snake.heading) * step;
+        snake.head.z += std::sin(snake.heading) * step;
+        // 5. Each segment follows the one before it, from the neck to the tail. One that is further than the
+        // spacing moves along the line to it until it is exactly at the spacing; one that is closer stays.
+        Vec2 ahead = snake.head;
+        for (Vec2& segment : snake.body) {
+            const float dx = segment.x - ahead.x;
+            const float dz = segment.z - ahead.z;
+            const float distance = std::sqrt(dx * dx + dz * dz);
+            if (distance > rules_.spacing) {
+                const float scale = rules_.spacing / distance;
+                segment.x = ahead.x + dx * scale;
+                segment.z = ahead.z + dz * scale;
+            }
+            ahead = segment;
+        }
+    }
+}
+
+Snake World::MakeSnake(PlayerId player, Vec2 head, float heading, uint32_t score) const {
+    Snake snake;
+    snake.owner = player;
+    snake.head = head;
+    snake.heading = heading;
+    snake.score = std::min(score, rules_.max_score);
+    const uint32_t segments = rules_.SegmentsFor(snake.score);
+    snake.body.reserve(segments);
+    const float cosine = std::cos(heading);
+    const float sine = std::sin(heading);
+    for (uint32_t i = 1; i <= segments; ++i) {
+        const float behind = static_cast<float>(i) * rules_.spacing;
+        snake.body.push_back(Vec2{head.x - cosine * behind, head.z - sine * behind});
+    }
+    return snake;
+}
+
+void World::Spawn(PlayerId player) {
+    const float limit = rules_.half_size - rules_.spawn_margin;
+    const float clearance_squared = rules_.spawn_clearance * rules_.spawn_clearance;
+    Vec2 best;
+    float best_squared = -1.0f;
+    for (uint32_t attempt = 0; attempt < rules_.spawn_tries; ++attempt) {
+        const float x = rng_.Between(-limit, limit);
+        const float z = rng_.Between(-limit, limit);
+        // The squared distance to the nearest head or segment of the snakes that are alive.
+        float nearest = std::numeric_limits<float>::max();
+        for (const auto& [other, snake] : snakes_) {
+            nearest = std::min(nearest, DistanceSquared(Vec2{x, z}, snake.head));
+            for (const Vec2& segment : snake.body) {
+                nearest = std::min(nearest, DistanceSquared(Vec2{x, z}, segment));
+            }
+        }
+        if (nearest > best_squared) {
+            best = Vec2{x, z};
+            best_squared = nearest;
+        }
+        if (nearest >= clearance_squared) {
+            break; // far enough from everyone: this is the place
+        }
+    }
+    const float heading = rng_.Between(-kPi, kPi);
+    snakes_[player] = MakeSnake(player, best, heading, rules_.spawn_score);
+    events_.born.push_back(player);
+}
+
+bool World::PlaceSnake(PlayerId player, Vec2 head, float heading, uint32_t score) {
+    if (player > kMaxPlayerId) {
+        return false;
+    }
+    waiting_.erase(player);
+    snakes_[player] = MakeSnake(player, head, heading, score);
+    events_.born.push_back(player);
+    return true;
+}
+
+const Snake* World::FindSnake(PlayerId player) const {
+    const auto found = snakes_.find(player);
+    return found == snakes_.end() ? nullptr : &found->second;
+}
+
+bool World::IsWaiting(PlayerId player) const {
+    return waiting_.contains(player);
+}
+
+std::vector<PlayerId> World::Players() const {
+    std::vector<PlayerId> players;
+    players.reserve(snakes_.size() + waiting_.size());
+    for (const auto& entry : snakes_) {
+        players.push_back(entry.first);
+    }
+    for (const auto& entry : waiting_) {
+        players.push_back(entry.first);
+    }
+    std::sort(players.begin(), players.end());
+    return players;
+}
+
 Events World::TakeEvents() {
     Events taken = std::move(events_);
     events_ = Events{};
@@ -69,6 +241,23 @@ uint64_t World::Digest() const noexcept {
         hash.Add(food.position.z);
         hash.Add(static_cast<uint64_t>(food.value));
     }
+    for (const auto& [player, snake] : snakes_) {
+        hash.Add(static_cast<uint64_t>(player));
+        hash.Add(snake.head.x);
+        hash.Add(snake.head.z);
+        hash.Add(snake.heading);
+        hash.Add(static_cast<uint64_t>(snake.score));
+        hash.Add(static_cast<uint64_t>(static_cast<int>(snake.turn) + 1));
+        hash.Add(static_cast<uint64_t>(snake.idle_ticks));
+        for (const Vec2& segment : snake.body) {
+            hash.Add(segment.x);
+            hash.Add(segment.z);
+        }
+    }
+    for (const auto& [player, remaining] : waiting_) {
+        hash.Add(static_cast<uint64_t>(player));
+        hash.Add(static_cast<uint64_t>(remaining));
+    }
     hash.Add(rng_.State());
     return hash.Value();
 }
@@ -77,6 +266,9 @@ uint64_t World::TotalPoints() const noexcept {
     uint64_t total = 0;
     for (const Food& food : foods_) {
         total += food.value;
+    }
+    for (const auto& entry : snakes_) {
+        total += entry.second.score;
     }
     return total;
 }

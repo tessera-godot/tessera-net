@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The world of the game: the snakes, the food and what happens to them each tick. Plain C++ with no network and no
-// clock; the server and the tests give it the time that passed.
+// The world of the game: the snakes, the food and what happens to them each tick. Plain C++ with no network
+// and no clock; the server and the tests give it the time that passed.
 #pragma once
 
 #include "rules/rng.hpp"
@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <span>
 #include <vector>
 
@@ -20,8 +21,20 @@ struct Food {
     uint32_t value = 0; ///< Points.
 };
 
+/// A snake: the head, the segments of the body from the neck to the tail, and what the player asked for.
+struct Snake {
+    PlayerId owner = 0;
+    Vec2 head;
+    float heading = 0.0f; ///< Radians, from -pi to pi. Zero looks along +x; it grows from +x towards +z.
+    uint32_t score = 0;
+    std::vector<Vec2> body;
+    Turn turn = Turn::Straight;
+    uint32_t idle_ticks = 0; ///< Ticks since the last `SetTurn`.
+};
+
 /// What happened since the last `TakeEvents`, in the order the server has to apply it.
 struct Events {
+    std::vector<PlayerId> born;
     std::vector<Food> food_added;
     std::vector<uint32_t> food_removed;
 };
@@ -36,10 +49,35 @@ public:
         return rules_;
     }
 
-    /// Puts a piece of food in the world and returns its id. Food put here does not count as spawned by the game.
+    /// Puts a piece of food in the world and returns its id. Food put here does not count as spawned by the
+    /// game.
     uint32_t AddFood(Vec2 position, uint32_t value);
     std::span<const Food> Foods() const noexcept {
         return foods_;
+    }
+
+    /// Adds a player, who gets a snake at the start of the next `Step`. False when the id is too large or
+    /// taken.
+    bool AddPlayer(PlayerId player);
+    /// Takes a player out. A player who waits for a new snake just goes.
+    bool RemovePlayer(PlayerId player);
+    /// What the player asks for from now on. Ignored for a player without a snake.
+    void SetTurn(PlayerId player, Turn turn);
+    /// Moves the world forward by `dt_seconds`.
+    void Step(double dt_seconds);
+
+    /// Puts a snake of the player where the caller says, straight behind its head, and makes the player if it
+    /// is new. Whatever snake the player had is gone. For setting up a scene.
+    bool PlaceSnake(PlayerId player, Vec2 head, float heading, uint32_t score);
+    /// The snake of the player, or nothing if it has none.
+    const Snake* FindSnake(PlayerId player) const;
+    /// True when the player is waiting for a snake.
+    bool IsWaiting(PlayerId player) const;
+    /// Every player, snake or no snake, from the smallest id.
+    std::vector<PlayerId> Players() const;
+    /// How many snakes are alive.
+    std::size_t SnakeCount() const noexcept {
+        return snakes_.size();
     }
 
     /// What happened since the last call. The lists are emptied.
@@ -62,12 +100,19 @@ public:
     }
 
 private:
+    void Spawn(PlayerId player);
+    Snake MakeSnake(PlayerId player, Vec2 head, float heading, uint32_t score) const;
+    void MoveSnakes(double dt_seconds);
+
     Rules rules_;
     Rng rng_;
     uint64_t tick_ = 0;
     std::vector<Food> foods_;
     uint32_t next_food_id_ = 1;
     Events events_;
+    std::map<PlayerId, Snake> snakes_;
+    /// The players with no snake, and how many ticks they still wait.
+    std::map<PlayerId, uint32_t> waiting_;
     uint64_t points_spawned_ = 0;
     uint64_t points_lost_ = 0;
 };
