@@ -91,6 +91,11 @@ bool World::AddPlayer(PlayerId player) {
 }
 
 bool World::RemovePlayer(PlayerId player) {
+    if (snakes_.contains(player)) {
+        // A player that leaves dies where it stands, so that nobody escapes a death by disconnecting.
+        KillSnake(player, DeathCause::Disconnected);
+        return true;
+    }
     return waiting_.erase(player) > 0;
 }
 
@@ -177,9 +182,24 @@ void World::KillSnake(PlayerId player, DeathCause cause) {
     if (found == snakes_.end()) {
         return;
     }
-    events_.died.push_back(Death{player, cause, found->second.score, 0});
+    const Snake snake = std::move(found->second);
     snakes_.erase(found);
-    waiting_[player] = rules_.respawn_ticks;
+    // The snake turns into food on the spot, and its points are all in the food: as many pieces as it has
+    // segments, up to a cap, and never more than it has points. The pieces share the points, so that they are
+    // worth at least one and differ by at most one, and each sits on a segment (the first ones on the neck,
+    // the last ones on the tail, with segments skipped when there are fewer pieces than segments).
+    const uint32_t segments = static_cast<uint32_t>(snake.body.size());
+    const uint32_t pieces =
+        snake.score == 0 ? 0 : std::min({segments, rules_.max_food_per_death, snake.score});
+    for (uint32_t k = 0; k < pieces; ++k) {
+        const uint32_t value = snake.score / pieces + (k < snake.score % pieces ? 1 : 0);
+        const std::size_t at = static_cast<std::size_t>(k) * segments / pieces;
+        AddFood(snake.body[at], value);
+    }
+    events_.died.push_back(Death{player, cause, snake.score, pieces});
+    if (cause != DeathCause::Disconnected) {
+        waiting_[player] = rules_.respawn_ticks;
+    }
 }
 
 bool World::Kill(PlayerId player) {

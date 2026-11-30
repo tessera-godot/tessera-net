@@ -168,6 +168,7 @@ TESSERA_TEST(food_is_made_at_most_a_few_each_tick) {
     Rules rules = ExactRules();
     rules.food_target = 100;
     rules.food_spawn_per_tick = 4;
+    rules.half_size = 1000.0f; // room for the snakes to go on without dying, which would leave food behind
     World world(rules, 22);
     // One snake a meter behind each piece of the first food: all of it is eaten in one step.
     const std::vector<snake::Food> first(world.Foods().begin(), world.Foods().end());
