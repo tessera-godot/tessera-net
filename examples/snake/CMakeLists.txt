@@ -22,6 +22,13 @@ if(SNAKE_WITH_ENET)
 endif()
 add_subdirectory("${TESSERA_NET_DIR}" tessera-net)
 
+# This repository builds its own code with the sanitizers when TESSERA_SANITIZE says so, and the code of the game has
+# to be built with the same ones to link with it.
+if(TESSERA_SANITIZE)
+    add_compile_options(-fsanitize=${TESSERA_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=all)
+    add_link_options(-fsanitize=${TESSERA_SANITIZE})
+endif()
+
 # The header goes in the build folder (a relative CPP is read from there). The script goes in the folder of the Godot
 # project, next to this file, and is kept in the repository: it is written again when the schema changes, and left
 # alone when it does not.
