@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The random numbers of the game: integers only, so that the same seed gives the same numbers on every platform
-// and with every compiler.
+// The random numbers of the game: integers only, so that the same seed gives the same numbers on every
+// platform and with every compiler.
 #pragma once
 
 #include <cstdint>

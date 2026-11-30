@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The random numbers of the game. The generator is made of integers, so the numbers written here are the same on
-// every platform.
+// The random numbers of the game. The generator is made of integers, so the numbers written here are the same
+// on every platform.
 #include "rules/rng.hpp"
 #include "test_support.hpp"
 
