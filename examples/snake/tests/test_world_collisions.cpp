@@ -124,8 +124,8 @@ TESSERA_TEST(head_on_distance_is_strict) {
 }
 
 TESSERA_TEST(body_hit_distance_is_strict) {
-    // B is ahead of A on the same line. After a step A is at (1, 0) and the segment of B at (2, 0) for B at (2, 0),
-    // or at (1.9375, 0) for B at (1.9375, 0).
+    // B is ahead of A on the same line. After a step A is at (1, 0) and the segment of B at (2, 0) for B at
+    // (2, 0), or at (1.9375, 0) for B at (1.9375, 0).
     World exactly(ExactRules(), 6);
     exactly.PlaceSnake(1, Vec2{0.0f, 0.0f}, 0.0f, 0);
     exactly.PlaceSnake(2, Vec2{2.0f, 0.0f}, 0.0f, 0);
@@ -144,8 +144,8 @@ TESSERA_TEST(body_hit_distance_is_strict) {
 }
 
 TESSERA_TEST(two_snakes_that_hit_each_others_bodies_both_die) {
-    // After the step each head is within a meter of the segment next to the head of the other, and the heads are more
-    // than a meter apart, so neither of them is a head on.
+    // After the step each head is within a meter of the segment next to the head of the other, and the heads
+    // are more than a meter apart, so neither of them is a head on.
     World world(ExactRules(), 7);
     world.PlaceSnake(1, Vec2{0.0f, 0.0f}, 0.0f, 0);
     world.PlaceSnake(2, Vec2{0.125f, -0.125f}, kHalfPi, 0);
@@ -172,19 +172,18 @@ TESSERA_TEST(a_snake_of_one_segment_can_be_hit) {
 }
 
 TESSERA_TEST(a_head_cannot_pass_between_two_segments) {
-    // A body goes along z and a head crosses it from the side, at 41 places along one spacing of the body and the
-    // places in between: every time the head dies.
+    // With the exact rules a snake moves exactly one spacing a step, so after the step the segments of B are
+    // on the same marks as before, a meter apart. A head that crosses the body from the side at any height
+    // from one mark to the next, the middle between two segments included, is within a meter of one of them
+    // and dies.
     int survived = 0;
-    for (int i = 0; i <= 40; ++i) {
-        World world(QuietRules(), 9);
-        world.PlaceSnake(2, Vec2{0.0f, 20.0f}, kHalfPi, 60);
-        world.PlaceSnake(1, Vec2{-3.0f, 6.0f + 0.05f * static_cast<float>(i)}, 0.0f, 0);
+    for (int i = 0; i <= 16; ++i) {
+        World world(ExactRules(), 9);
+        world.PlaceSnake(2, Vec2{0.0f, 10.0f}, kHalfPi, 60);
+        world.PlaceSnake(1, Vec2{-1.0f, 5.0f + 0.0625f * static_cast<float>(i)}, 0.0f, 0);
         world.TakeEvents();
-        std::optional<snake::Death> death;
-        for (int step = 0; step < 40 && !death; ++step) {
-            world.Step(kTick);
-            death = TakeDeath(world, 1);
-        }
+        world.Step(kExactStep);
+        const auto death = TakeDeath(world, 1);
         if (!death || death->cause != DeathCause::Body) {
             ++survived;
         }
