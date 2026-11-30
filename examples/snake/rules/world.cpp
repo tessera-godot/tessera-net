@@ -349,6 +349,12 @@ bool World::PlaceSnake(PlayerId player, Vec2 head, float heading, uint32_t score
         return false;
     }
     waiting_.erase(player);
+    // A snake that was there is replaced and its points go: they are counted as lost, so that the points
+    // still add up.
+    const auto old = snakes_.find(player);
+    if (old != snakes_.end()) {
+        points_lost_ += old->second.score;
+    }
     snakes_[player] = MakeSnake(player, head, heading, score);
     points_spawned_ += snakes_[player].score;
     events_.born.push_back(player);

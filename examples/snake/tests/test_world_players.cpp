@@ -355,3 +355,12 @@ TESSERA_TEST(a_scripted_run_is_deterministic) {
     TESSERA_CHECK(forward.back() != other_seed.back());
     TESSERA_CHECK(forward.back() != one_more_turn.back());
 }
+
+TESSERA_TEST(placing_a_snake_over_a_live_one_counts_the_points_of_the_old_one_as_lost) {
+    World world(QuietRules(), 30);
+    world.PlaceSnake(1, Vec2{0.0f, 0.0f}, 0.0f, 40);
+    world.PlaceSnake(1, Vec2{50.0f, 50.0f}, 0.0f, 10);
+    TESSERA_CHECK(world.FindSnake(1)->score == 10);
+    TESSERA_CHECK(world.PointsLost() == 40);
+    TESSERA_CHECK(world.TotalPoints() + world.PointsLost() == world.PointsSpawned());
+}
