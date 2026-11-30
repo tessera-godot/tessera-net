@@ -92,3 +92,13 @@ target_include_directories(snake_measure PRIVATE ${CMAKE_CURRENT_LIST_DIR}/tests
 target_link_libraries(snake_measure PRIVATE snake_game)
 snake_warnings(snake_measure)
 add_test(NAME snake_measure_smoke COMMAND snake_measure --players=8 --ticks=60 --warmup=10)
+
+# A server on a real port and a client for the terminal, only when ENet is wanted.
+if(SNAKE_WITH_ENET)
+    add_executable(snake_server server/main.cpp)
+    target_link_libraries(snake_server PRIVATE snake_game tessera_net_enet)
+    snake_warnings(snake_server)
+    add_executable(snake_terminal client/terminal.cpp)
+    target_link_libraries(snake_terminal PRIVATE snake_rules snake_schema tessera_net_enet)
+    snake_warnings(snake_terminal)
+endif()
