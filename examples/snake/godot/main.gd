@@ -1,2 +1,370 @@
 # SPDX-License-Identifier: Apache-2.0
+# The snake client: connects to a snake server, steers your snake with A and D (or the arrow keys), and keeps what
+# the other scripts draw. The head of your snake moves at once, on the client's own guess of where the server will
+# put it; everything else is shown a few ticks in the past, smoothed between two states of the server. The other
+# scripts only read what is kept here: nothing but this one talks to the network.
 extends Node2D
+
+const DEFAULT_HOST := "127.0.0.1"
+const DEFAULT_PORT := 7777
+# The server runs at 30 ticks a second. Everything but your own head is shown this many ticks behind the newest
+# state, so that there are two states to move between: 2 ticks is about 66 ms.
+const INTERPOLATION_DELAY_TICKS := 2
+const INTERPOLATION_SNAP_DISTANCE := 2.5
+# True to show your own body at the last state of the server (it is a tick or two behind your head, which is
+# predicted), false to show it smoothed like the others (about 66 ms behind).
+const OWN_BODY_LAGS := false
+
+var client := TesseraClient.new()
+var state := SnakeLogic.State.MENU
+var entities := {}  # entity id -> {"kind": SnakeLogic.KIND_*, "owner": int}
+var blips := {}  # owner -> entity id of its blip, one for each snake that is alive
+var own_head := -1  # the head of your snake, while it is alive
+var own_blip := -1
+var own_owner := -1  # the number the server gave this connection, once connected: the owner of your snake
+var last_score := 0  # the score of the last snake of yours, for the screen of the death
+var last_position := Vector2.ZERO  # where the head of your snake was last seen
+var last_heading := 0.0
+var player_name_text := ""
+var host := DEFAULT_HOST
+var port := DEFAULT_PORT
+var forced_turn := -1  # 0xFF, 0 or 1 when --turn= asks for a turn that never changes; -1 for the keys
+var show_stats := false
+var left_on_purpose := false  # set when the game closes the connection itself: then it does not try to come back
+var attempt := 0  # how many tries in a row have been scheduled since the connection was last up
+var retry_at := -1  # when the next try is due, in milliseconds of Time.get_ticks_msec(); negative when none is waiting
+var port_error := ""  # set when --port= is not a port: it is shown and no connection is tried
+var was_connected := false
+var input_clock := 0.0
+var stats_clock := 0.0
+var connection_line := ""  # the small line under the score: connecting, reconnecting, refused
+
+@onready var camera: Camera2D = $Camera
+@onready var menu = $Menu
+
+
+func _ready() -> void:
+	$Hud.main = self
+	$Hud/Minimap.main = self
+	# snake_schema.gd is made from schema.json by tessera_schema, the file the server is made from too, so both
+	# describe the entities in the same way (the hash tells when they do not).
+	client.schema = SnakeSchema.create()
+	# Before connecting is fine: the setting stays through a reconnection.
+	if client.set_interpolation(INTERPOLATION_DELAY_TICKS, INTERPOLATION_SNAP_DISTANCE) != OK:
+		push_warning("No interpolation: " + client.get_last_error())
+	client.entity_appeared.connect(_on_entity_appeared)
+	client.entity_removed.connect(_on_entity_removed)
+	client.connected.connect(_on_connected)
+	client.disconnected.connect(_on_disconnected)
+	client.rejected.connect(_on_rejected)
+	RenderingServer.set_default_clear_color(Color(0.02, 0.02, 0.04))
+	get_viewport().size_changed.connect(_update_zoom)
+	_update_zoom()
+
+	var given_name := apply_arguments(OS.get_cmdline_user_args())
+	if port_error != "":
+		push_error(port_error)
+	if given_name != "":
+		# --name= skips the screen of the name and does not remember it.
+		_start(given_name)
+	else:
+		menu.submitted.connect(_on_name_submitted)
+		menu.open(SnakeLogic.load_name(SnakeLogic.NAME_FILE))
+
+
+# Takes --host=, --port=, --name=, --turn=left|right and --stats from the arguments. A port that is not a port is
+# reported in port_error, once, and no connection is tried with it. Returns the name that was given, or "".
+func apply_arguments(arguments: PackedStringArray) -> String:
+	var given_name := ""
+	for argument in arguments:
+		if argument.begins_with("--host="):
+			host = argument.substr(7)
+		elif argument.begins_with("--port="):
+			var value := SnakeLogic.parse_port(argument.substr(7))
+			if value < 0:
+				port_error = "--port=%s is not a port: use a whole number from 1 to 65535" % argument.substr(7)
+			else:
+				port = value
+				port_error = ""
+		elif argument.begins_with("--name="):
+			var text := argument.substr(7)
+			if SnakeLogic.name_error(text) == "":
+				given_name = text
+			else:
+				push_warning("--name=%s is not a name: %s" % [text, SnakeLogic.NAME_ERROR])
+		elif argument == "--turn=left":
+			forced_turn = 0xFF
+		elif argument == "--turn=right":
+			forced_turn = 1
+		elif argument == "--stats":
+			show_stats = true
+	return given_name
+
+
+func _on_name_submitted(text: String) -> void:
+	SnakeLogic.save_name(SnakeLogic.NAME_FILE, text)
+	_start(text)
+
+
+# The name is settled: from here on it is sent to the server, and the connection is made.
+func _start(text: String) -> void:
+	player_name_text = text
+	state = SnakeLogic.State.CONNECTING
+	_try_to_connect()
+
+
+func _process(delta: float) -> void:
+	# Nothing is read from the network, and no signal is sent, until poll() is called.
+	client.poll()
+	# The next try is made here, never from a signal: connecting from inside one would throw away the signals that
+	# are still waiting to be sent. The wait is an absolute time, so a try that blocks does not shorten the next wait.
+	var now := Time.get_ticks_msec()
+	if SnakeLogic.retry_is_due(retry_at, now):
+		retry_at = -1
+		_try_to_connect()
+	_send_input(delta)
+	_follow_own_head()
+	_update_connection_line()
+	if show_stats:
+		stats_clock += delta
+		if stats_clock >= 1.0:
+			stats_clock = fmod(stats_clock, 1.0)
+			print(stats_text())
+
+
+# Sends the keys as the first byte of an input, 30 times a second while connected, straight ahead included: the
+# prediction counts one step for each input, so the client sends one for every tick of the server. While the server
+# has not shown the name of the player on the blip, the name goes after the turn, in every input: an input can be
+# lost on the way.
+func _send_input(delta: float) -> void:
+	if client.get_state() != TesseraClient.State.CONNECTED or state == SnakeLogic.State.MENU:
+		return
+	input_clock += delta
+	if input_clock < 1.0 / SnakeLogic.TICK_RATE:
+		return
+	input_clock = fmod(input_clock, 1.0 / SnakeLogic.TICK_RATE)
+	var turn := forced_turn
+	if turn < 0:
+		var left := Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)
+		var right := Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)
+		turn = SnakeLogic.input_byte(left, right)
+	client.send_input(SnakeLogic.name_input(turn, "" if name_is_confirmed() else player_name_text))
+
+
+# True once the blip of your own snake shows your name: then the server has it.
+func name_is_confirmed() -> bool:
+	if own_blip < 0:
+		return false
+	var code = client.get_property(own_blip, "name")
+	return code != null and int(code) == SnakeLogic.encode_name(player_name_text)
+
+
+# The head of the snake is where the camera looks, and the score and the place are kept for the screen of the death.
+func _follow_own_head() -> void:
+	if own_head >= 0:
+		var where = shown_position(own_head)
+		if where != null:
+			last_position = where
+			var heading = shown_heading(own_head)
+			if heading != null:
+				last_heading = heading
+		var score = client.get_property(own_head, "score")
+		if score != null:
+			last_score = int(score)
+	camera.position = last_position
+
+
+func _update_zoom() -> void:
+	camera.zoom = Vector2.ONE * SnakeLogic.zoom_for(get_viewport_rect().size)
+
+
+# Where an entity is drawn, in meters (x and z of the world): your own head where the prediction says, the rest
+# where the smoothing says, and what does not move (food, blips) where the server last put it. Null when the entity
+# is not known.
+func shown_position(id: int) -> Variant:
+	var value = null
+	var info: Dictionary = entities.get(id, {})
+	if info.is_empty():
+		return null
+	match info["kind"]:
+		SnakeLogic.KIND_HEAD:
+			value = client.get_predicted_property(id, "position") if id == own_head else client.get_interpolated_property(id, "position")
+		SnakeLogic.KIND_SEGMENT:
+			if info["owner"] == own_owner and not OWN_BODY_LAGS:
+				value = client.get_property(id, "position")
+			else:
+				value = client.get_interpolated_property(id, "position")
+		_:
+			value = client.get_property(id, "position")
+	if value == null:
+		value = client.get_property(id, "position")
+	return null if value == null else Vector2(value.x, value.z)
+
+
+# Which way a head looks, in radians; null if it is not known.
+func shown_heading(id: int) -> Variant:
+	var value = client.get_predicted_property(id, "heading") if id == own_head else client.get_interpolated_property(id, "heading")
+	if value == null:
+		value = client.get_property(id, "heading")
+	return value
+
+
+func _on_entity_appeared(id: int) -> void:
+	var kind := SnakeLogic.kind_of(client, id)
+	var owner_value = client.get_property(id, "owner")
+	var owner := -1 if owner_value == null else int(owner_value)
+	entities[id] = {"kind": kind, "owner": owner}
+	var mine := owner >= 0 and owner == own_owner
+	if kind == SnakeLogic.KIND_BLIP:
+		blips[owner] = id
+		if mine:
+			own_blip = id
+	elif kind == SnakeLogic.KIND_HEAD and mine:
+		own_head = id
+		state = SnakeLogic.State.ALIVE
+		# The prediction needs the heading as well as the position, because the head turns. It starts with the first
+		# state that arrives after this, which the server sends as soon as it has an input to confirm.
+		if client.set_prediction(id, PackedStringArray(["position", "heading"]), SnakeLogic.predict) != OK:
+			push_warning("No prediction: " + client.get_last_error())
+
+
+func _on_entity_removed(id: int) -> void:
+	var info: Dictionary = entities.get(id, {})
+	entities.erase(id)
+	if info.is_empty():
+		return
+	if info["kind"] == SnakeLogic.KIND_BLIP:
+		if blips.get(info["owner"], -1) == id:
+			blips.erase(info["owner"])
+		if id == own_blip:
+			own_blip = -1
+	elif id == own_head:
+		# The head of your snake is gone: it died. The server does not say why, and makes a new one a moment later.
+		own_head = -1
+		client.clear_prediction()
+		state = SnakeLogic.State.DEAD
+
+
+func _on_connected() -> void:
+	was_connected = true
+	own_owner = client.get_connection_id()
+	attempt = 0
+	retry_at = -1
+	connection_line = ""
+	print("Connected to the server")
+
+
+# This comes when a connection drops and also when a try to connect fails, so it is where the next try is scheduled.
+func _on_disconnected() -> void:
+	if was_connected:
+		print("Lost the connection to the server")
+	else:
+		print("Could not reach the server")
+	was_connected = false
+	_forget_entities()
+	_schedule_reconnect()
+
+
+# A server that refuses on purpose (a different schema, no room left) would refuse again: no more tries.
+func _on_rejected(reason: String) -> void:
+	retry_at = -1
+	connection_line = "refused: " + reason
+	push_warning("The server refused the connection: " + reason)
+
+
+func _forget_entities() -> void:
+	entities.clear()
+	blips.clear()
+	own_head = -1
+	own_blip = -1
+	if state != SnakeLogic.State.MENU:
+		state = SnakeLogic.State.CONNECTING
+
+
+func _schedule_reconnect() -> void:
+	if SnakeLogic.wants_reconnect(client.get_state(), left_on_purpose):
+		attempt += 1
+		retry_at = SnakeLogic.retry_deadline(Time.get_ticks_msec(), SnakeLogic.reconnect_delay(attempt, randf()))
+
+
+func _try_to_connect() -> void:
+	if port_error != "":
+		return
+	connection_line = "connecting"
+	var error := client.connect_to(host, port)
+	if error != OK:
+		# No signal follows an error, so nothing else would schedule the next try.
+		push_warning("Could not connect: " + client.get_last_error())
+		_schedule_reconnect()
+
+
+func _update_connection_line() -> void:
+	if port_error != "":
+		connection_line = port_error
+	elif retry_at >= 0:
+		connection_line = SnakeLogic.reconnect_text(SnakeLogic.retry_seconds_left(retry_at, Time.get_ticks_msec()), attempt)
+	elif client.get_state() == TesseraClient.State.CONNECTED:
+		connection_line = ""
+
+
+# Closing the window ends the connection on purpose, and nothing is tried again after that.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_leave()
+
+
+func _exit_tree() -> void:
+	_leave()
+
+
+func _leave() -> void:
+	left_on_purpose = true
+	retry_at = -1
+	client.disconnect_from_server()
+
+
+# One entry for each blip, for the leaderboard and the minimap: {"owner", "score", "name" (the number), "position"
+# (x and z, in meters, as the server rounded it)}.
+func blip_entries() -> Array:
+	var result := []
+	for owner in blips:
+		var id: int = blips[owner]
+		var where = client.get_property(id, "position")
+		var score = client.get_property(id, "score")
+		var code = client.get_property(id, "name")
+		if where == null or score == null or code == null:
+			continue
+		result.append({"owner": owner, "score": int(score), "name": int(code), "position": Vector2(where.x, where.z)})
+	return result
+
+
+# The part of the world the camera shows, in meters.
+func view_rect() -> Rect2:
+	var size := get_viewport_rect().size / camera.zoom
+	return Rect2(camera.position - size / 2.0, size)
+
+
+# How many entities of each kind there are, for the line of statistics.
+func counts_by_kind() -> Dictionary:
+	var counts := {SnakeLogic.KIND_HEAD: 0, SnakeLogic.KIND_SEGMENT: 0, SnakeLogic.KIND_FOOD: 0, SnakeLogic.KIND_BLIP: 0}
+	for id in entities:
+		var kind: int = entities[id]["kind"]
+		counts[kind] = counts.get(kind, 0) + 1
+	return counts
+
+
+func state_name() -> String:
+	return SnakeLogic.State.keys()[state].to_lower()
+
+
+# One line about the client, for --stats and for F3 on the screen.
+func stats_text() -> String:
+	var counts := counts_by_kind()
+	var prediction := client.get_prediction_stats()
+	var shown_name := ""
+	if own_blip >= 0:
+		shown_name = SnakeLogic.decode_name(int(client.get_property(own_blip, "name")))
+	return "stats: %s, heads %d, segments %d, food %d, blips %d, own head %d, name %s, predicting %s, last_error %.3f, snaps %d, fps %d" % [
+		state_name(), counts[SnakeLogic.KIND_HEAD], counts[SnakeLogic.KIND_SEGMENT], counts[SnakeLogic.KIND_FOOD],
+		counts[SnakeLogic.KIND_BLIP], own_head, shown_name, "active" if client.is_predicting() else "off",
+		prediction["last_error"], prediction["snaps"], Engine.get_frames_per_second()]
