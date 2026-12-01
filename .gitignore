@@ -19,6 +19,8 @@ out/
 # Godot
 .godot/
 .import/
+# Godot 4.4 and newer writes these next to the scripts when it reads a project
+*.uid
 
 # Secrets and local configuration (never commit)
 *.env
