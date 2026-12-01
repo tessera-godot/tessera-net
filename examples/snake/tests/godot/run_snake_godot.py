@@ -23,7 +23,9 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True  # importing the runner of the extension must not leave a __pycache__ in its folder
-sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "..", "extension", "tests"))
+# The helpers are in extension/tests, at the root of this repository. A copy of the example that lives elsewhere says
+# where they are with TESSERA_EXTENSION_TESTS (the CMake file of the example does).
+sys.path.insert(0, os.environ.get("TESSERA_EXTENSION_TESTS") or os.path.join(HERE, "..", "..", "..", "..", "extension", "tests"))
 import run_godot_e2e as base  # noqa: E402
 
 RUN_LIMIT = 90.0

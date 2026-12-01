@@ -128,7 +128,8 @@ if(SNAKE_WITH_ENET)
                              "${SNAKE_GODOT}" ${CMAKE_CURRENT_LIST_DIR}/godot
                              "${SNAKE_EXTENSION_BUILD}/tessera_net.gdextension" "${SNAKE_EXTENSION_LIBRARY}"
                              $<TARGET_FILE:snake_server> "${CMAKE_BINARY_DIR}/snake_godot_play")
-            set_tests_properties(snake_godot_play PROPERTIES TIMEOUT 240)
+            set_tests_properties(snake_godot_play PROPERTIES TIMEOUT 240
+                                 ENVIRONMENT "TESSERA_EXTENSION_TESTS=${TESSERA_NET_DIR}/extension/tests")
         else()
             message(STATUS "SNAKE_GODOT and SNAKE_EXTENSION_BUILD are set, but the executable, the library or the .gdextension file is missing: the test that plays the client is not registered")
         endif()
