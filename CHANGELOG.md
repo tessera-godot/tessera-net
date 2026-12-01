@@ -32,11 +32,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   schema file with three types (`head`, `segment` and `food`; a body is one entity for each segment), the rules as a
   library with no network and no clock, the game for `ServerHost` (`snake::Game`), tests of the rules and of the server
   with simulated players, and a program that plays it with bots and prints how long a tick takes and how much is sent.
-  There is no Godot client for it yet. With `-DSNAKE_WITH_ENET=ON` it also builds a server and a terminal client over ENet.
+  With `-DSNAKE_WITH_ENET=ON` it also builds a server and a terminal client over ENet.
 - A second test under `TESSERA_TEST_SCHEMA_PROJECT`, `tessera_snake_in_a_project`: it builds `examples/snake` as a project of
   its own, runs its three tests, and checks that the script the build writes is the one kept in the example. Nothing else
   changed: the counts of the test programs are the same, no message, no protocol version (still 3), no hash, and nothing
   in the core library, the server library or the extension.
+- A Godot client for the snake game, in `examples/snake/godot`, a project that opens in the editor once the extension is built
+  with the presets of this repository: the arena seen from above, your own snake predicted (position and heading) and the
+  rest smoothed, your score and length, a leaderboard of the ten highest scores, a minimap of the whole world, and a screen
+  where you type a name that the other players see and that is remembered. It reconnects on its own, as the demo does. See
+  `examples/snake/README.md` for how to run a server and two clients.
+- A fourth type in the snake schema, `blip`: one for each snake, always relevant (every player is sent every blip, wherever
+  it is), with a position rounded to 4 m, the owner, the score and the name. The minimap and the leaderboard come from it. The
+  name is sent in the bytes of the input of the player, after the turn, and travels as an integer of 60 bits (ten
+  characters of six bits). The schema hash of the example changed; the hashes of the first three types did not.
+- A limit on the food in the snake world, `Rules::food_cap` (8000 by default): the oldest pieces go when there are more,
+  and `snake_measure` takes `--food-cap=` and says how many points decayed.
+- Two tests of the Godot client without a window. `tessera_snake_godot` is registered with the test of the extension when
+  you pass `-DTESSERA_EXTENSION_GODOT=<Godot executable>`: the hash of the script of the schema is the server's, the numbers the
+  client copied from the rules are the rules', and the plain functions and the screens work. It adds one test to the `ctest` of
+  the extension with Godot (14, 16 with `TESSERA_TEST_SCHEMA_PROJECT=ON`); the Release and sanitizer builds are as they were.
+  `snake_godot_play`, registered by the example with `-DSNAKE_WITH_ENET=ON -DSNAKE_GODOT=<Godot executable>
+  -DSNAKE_EXTENSION_BUILD=<the extension folder of a build>`, plays the client against the real `snake_server` for a few
+  seconds. The CI checks that the first one is registered in the Linux debug jobs of the extension.
+- `docs/known-gaps.md`: what we found missing or awkward while writing the game, and a short table of what it costs. The guide
+  "Describe your entities once" has a new section on a game with several kinds of entity, and its notes on the server, ENet
+  and the sanitizers were corrected.
+- Nothing changed in `core/`, `server/`, `extension/`, the protocol (still version 3) or the hashes of the existing types;
+  the counts of the other test programs are the same, and the end-to-end test of the extension still has 49 checks.
 - Tests: `tessera_schema_tests` has 154 tests (it had 134), and the `ctest` of the presets that build the server has one
   more test, `tessera_schema_function_usage` (7 for the server preset, 10 for the ENet one, 13 for the extension in
   Debug and 12 in Release), and one more with `TESSERA_TEST_SCHEMA_PROJECT=ON`.
@@ -165,6 +188,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Architecture decision record 0017, "Player input" (Accepted).
 
 ### Changed
+- The schema of the snake example has a fourth type, so its hash is another one (`godot/snake_schema.gd` and the number
+  that a test pins were changed together). The notes of the guide "Describe your entities once" about the server library, ENet
+  and the sanitizers were corrected, and the guide "Using the client in Godot" points to the snake client for a movement that turns.
 - `tessera_schema_generate_cpp`, the function that was used inside this repository only, is gone: `tessera_schema_generate`
   replaces it (`OUTPUT` is `CPP` now) and every use here was changed. The test of the demo script,
   `tessera_schema_demo_check`, has the same name and now comes from `tessera_schema_check_test`; the test project of the
