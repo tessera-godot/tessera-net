@@ -220,6 +220,98 @@ const TYPE_CRATE := 2
 described, and `HASH` is the fingerprint of the whole file. It is a signed 64-bit integer, so it can be negative. The
 script only loads when the extension is loaded, because `TesseraSchema` is a class of the extension.
 
+## 6. A game with several kinds of entity
+
+The small example has one table to show the pieces. A game has several, and the [snake example](../../examples/snake/README.md)
+has four in one file: `head`, `segment`, `food` and `blip`. This is what it does that the small example does not.
+
+**An entity is made and removed in three calls, in an order.** When an entity that lives in the world is made, it gets a
+row in its table, a place in the grid, and a message to the relevancy engine; when it goes, it leaves the grid, then the
+table, and then the relevancy engine is told. Nothing warns you when one of the calls is missing. The snake example keeps
+the three in two small functions, so that no kind of entity can forget one:
+
+<!-- source: examples/snake/server/game.cpp -->
+```cpp
+    table.MarkDirty(*id);
+    context.grid.Insert(*id, position.x, 0.0f, position.z);
+    context.replication.Relevancy().OnEntityCreated(*id);
+...
+template <class Table> void DestroyIn(Table& table, tessera::server::ServerContext& context, EntityId id) {
+    context.grid.Remove(id);
+    table.Destroy(id);
+    context.replication.Relevancy().OnEntityDestroyed(id);
+}
+```
+
+**Entities are made and removed at the start of the tick.** The callbacks of the game (a player came, a player went, an
+input arrived) run while the host is busy, so they only write down what happened. The snake example does what the
+callbacks asked, and everything that changes which entities exist, at the start of `OnTick`:
+
+<!-- source: examples/snake/server/game.cpp -->
+```cpp
+void Game::OnTick(double dt_seconds) {
+    // 1. What the callbacks queued: players that came and went. The entities are made and removed in this
+    // function (the ones of the snakes that were born or died, after the step of the world below) and never
+    // in a callback.
+```
+
+**Something that everybody sees.** By default a player is sent what is near its own head. A dot for every snake, for a
+minimap or a scoreboard, has to reach everybody wherever it is, so its type is `AlwaysRelevant`. Such an entity is never
+put in the grid: it only tells the relevancy engine that it exists, and that it is gone. It is not free, because every
+player is sent every such entity, so keep the property of a type like this coarse (the `blip` has a step of 4 m, which is
+what makes it change rarely) and the number of them small. The measuring program of the example, `examples/snake/measure`,
+says what it costs.
+
+<!-- source: examples/snake/server/game.cpp -->
+```cpp
+    // Everybody sees every blip, where it is, so the blip does not use the grid (its entity is never put in
+    // it): the minimap shows the whole world, and so does the scoreboard.
+    setup.relevancy.types[schema::kBlipType] =
+        tessera::net::TypeRelevancy{tessera::net::RelevancyMode::AlwaysRelevant, 0.0f, 0.0f};
+```
+
+**A name is a number.** The schema has no kind for text, and the game has no message of its own: the only thing a client
+sends to the server is the input of each tick. The snake example sends the name of the player in the bytes of the input, after the
+byte that says where to turn, and shows it to the others as an integer property of the blip, with six bits for each
+character and room for ten. The size of that integer is the one of the `name` property:
+
+<!-- source: examples/snake/schema.json -->
+```json
+        {"name": "name", "kind": "integer", "min": 0, "max": 1152921504606846975, "signed": false, "note": "Up to 10 characters, 6 bits each; 0 means no name."}
+```
+
+The conversions between the text and the number are a few lines on each side, in `examples/snake/rules/name.hpp` and in
+`examples/snake/godot/snake_logic.gd`, and a test checks that both give the same numbers. Six bits hold 64 symbols, so the
+alphabet is the letters, the digits and the underscore. An input is not reliable, so the client of the example keeps
+sending the name until the blip it is shown on has it.
+
+**An angle, and a client that predicts a curve.** The head of a snake has a `heading` of the kind `angle`. A snake that
+turns cannot be predicted from its position alone, so the client of the example gives `set_prediction` both names, and its
+rule turns the heading before it moves the head, in the same order as the server does:
+
+<!-- source: examples/snake/godot/main.gd -->
+```gdscript
+		if client.set_prediction(id, PackedStringArray(["position", "heading"]), SnakeLogic.predict) != OK:
+```
+
+**A client does not know the type of an entity.** `get_snapshot` and `get_property` give properties by name, and no call says
+whether an entity is a head or a blip. The example looks at which properties an entity has, once, when it appears, and a
+type that has no position to move (the food, the blip) is read with `get_property`:
+
+<!-- source: examples/snake/godot/snake_logic.gd -->
+```gdscript
+static func kind_of(client: TesseraClient, id: int) -> int:
+	if client.get_property(id, "name") != null:
+		return KIND_BLIP
+	if client.get_property(id, "value") != null:
+		return KIND_FOOD
+	if client.get_property(id, "heading") != null:
+		return KIND_HEAD
+	if client.get_property(id, "owner") != null:
+		return KIND_SEGMENT
+	return KIND_UNKNOWN
+```
+
 ## When the hash does not match
 
 Both sides compute the same fingerprint from the same file: `kSchemaHash` in the header, `HASH` in the script. The client

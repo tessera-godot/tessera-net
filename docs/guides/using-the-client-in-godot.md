@@ -420,6 +420,9 @@ var position = client.get_predicted_property(id, "position")
   the quantization of the schema (1 centimeter in the example). In a very bad network (heavy loss, duplication and jitter
   together) the corrected error can reach about 0.6 m at the 95th percentile and 1.1 m at worst, covered by the slide. The
   way to remove it is for the game to tell the server's core which input it applied, which is not built yet.
+- **A movement that turns** needs the angle in the rule as well as the position: give `set_prediction` both names, and
+  turn the heading before moving, in the same order as the server. The [snake client](../../examples/snake/README.md)
+  does this, with a heading and a position (a curved movement, with the angle predicted too).
 - **The other spheres** are smoothed with the interpolation of the next section.
 
 ## Smooth the other entities
