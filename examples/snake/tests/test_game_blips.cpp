@@ -149,8 +149,14 @@ TESSERA_TEST(a_wrong_name_is_ignored_and_a_good_one_replaces_the_old) {
     Arena::SteerAndName(a, Turn::Straight, "Bob_1");
     arena.Step(4);
     TESSERA_CHECK(arena.BlipNameOf(b, arena.BlipOf(b, a_id)) == static_cast<int64_t>(NameCode("Bob_1")));
-    Arena::SteerAndName(a, Turn::Straight, "Zed");
-    arena.Step(4);
+    // A turn that comes with a good name counts as well.
+    const float before = arena.GetWorld().FindSnake(a_id)->heading;
+    for (int i = 0; i < 5; ++i) {
+        Arena::SteerAndName(a, Turn::Right, "Zed");
+        arena.Step();
+    }
+    TESSERA_CHECK(arena.GetWorld().FindSnake(a_id)->heading > before + 0.3f);
+    arena.Step(3);
     TESSERA_CHECK(arena.BlipNameOf(b, arena.BlipOf(b, a_id)) == static_cast<int64_t>(NameCode("Zed")));
     // An input of one byte does not take the name away.
     Arena::Steer(a, Turn::Straight);
