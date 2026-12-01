@@ -115,8 +115,10 @@ func _draw() -> void:
 	for i in head_positions.size():
 		_draw_ball(self, head_positions[i], HEAD_VISUAL_RADIUS, head_colors[i])
 		_draw_eyes(head_positions[i], head_headings[i])
+	# The name over your own head is the label of the hud, which also has your score.
 	for i in head_positions.size():
-		_draw_name(head_positions[i], head_names[i], head_own[i] == 1)
+		if head_own[i] == 0:
+			_draw_name(head_positions[i], head_names[i])
 
 
 func _draw_glow() -> void:
@@ -167,10 +169,10 @@ func _draw_eyes(center: Vector2, heading: float) -> void:
 
 
 # The name goes over the head, small. The text is drawn in pixels, so it is scaled down to meters first.
-func _draw_name(center: Vector2, text: String, own: bool) -> void:
+func _draw_name(center: Vector2, text: String) -> void:
 	var scale_factor := NAME_SIZE_METERS / NAME_FONT_PIXELS
 	var font := ThemeDB.fallback_font
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_FONT_PIXELS).x
 	draw_set_transform(center + Vector2(0.0, -1.3), 0.0, Vector2(scale_factor, scale_factor))
-	draw_string(font, Vector2(-width / 2.0, 0.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_FONT_PIXELS, Color(1, 1, 1, 0.95 if own else 0.7))
+	draw_string(font, Vector2(-width / 2.0, 0.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_FONT_PIXELS, Color(1, 1, 1, 0.8))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

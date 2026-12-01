@@ -22,6 +22,7 @@ func _initialize() -> void:
 	_check_name_file()
 	_check_reconnection()
 	_check_scene()
+	await _check_screens()
 	if failures > 0:
 		print("SNAKE CHECK FAIL: %d" % failures)
 		quit(1)
@@ -167,3 +168,71 @@ func _check_scene() -> void:
 	_check("the main scene loads and builds", scene != null and main != null and main.get_script() != null)
 	if main != null:
 		main.free()
+
+
+# A stand-in for main.gd with what the screens read from it.
+func _fake_main(own_owner: int, entries: Array) -> Node:
+	var script := GDScript.new()
+	script.source_code = """extends Node
+var state := 2
+var last_score := 42
+var own_owner := %d
+var own_head := -1
+var last_position := Vector2.ZERO
+var player_name_text := 'Ana'
+var connection_line := ''
+var show_stats := false
+var entries := []
+func blip_entries() -> Array:
+	return entries
+func view_rect() -> Rect2:
+	return Rect2(-23, -13, 46, 26)
+func stats_text() -> String:
+	return ''
+""" % own_owner
+	script.reload()
+	var node := Node.new()
+	node.set_script(script)
+	node.entries = entries
+	return node
+
+
+func _entry(owner: int, score: int, text: String, where: Vector2) -> Dictionary:
+	return {"owner": owner, "score": score, "name": maxi(SnakeLogic.encode_name(text), 0), "position": where}
+
+
+func _check_screens() -> void:
+	# The leaderboard: three snakes, and the player is the one with the owner 7.
+	var hud := CanvasLayer.new()
+	hud.set_script(load("res://hud.gd"))
+	root.add_child(hud)
+	await process_frame
+	var fake := _fake_main(7, [_entry(3, 10, "", Vector2.ZERO), _entry(7, 50, "Zed", Vector2(10, 10)), _entry(9, 30, "", Vector2(-50, 20))])
+	hud.update_from(fake)
+	var built: bool = hud.rows.size() == SnakeLogic.LEADERBOARD_LINES
+	_check("the leaderboard has ten lines and marks the line of the player", built and hud.highlighted_rows() == [0] and hud.row_names[0].text == "Zed" and hud.row_names[1].text == "Player 10", str(hud.highlighted_rows()))
+	# The minimap: five snakes give five dots.
+	var minimap := Control.new()
+	minimap.set_script(load("res://minimap.gd"))
+	var five := _fake_main(2, [_entry(1, 0, "", Vector2(-190, -190)), _entry(2, 0, "", Vector2(0, 0)), _entry(3, 0, "", Vector2(190, 190)), _entry(4, 0, "", Vector2(5, -80)), _entry(5, 0, "", Vector2(100, 100))])
+	minimap.main = five
+	root.add_child(minimap)
+	await process_frame
+	await process_frame
+	await process_frame
+	_check("the minimap draws a dot for every snake", minimap.point_count() == 5, str(minimap.point_count()))
+	# The screen of the name.
+	var menu := CanvasLayer.new()
+	menu.set_script(load("res://menu.gd"))
+	root.add_child(menu)
+	var submitted := []
+	menu.submitted.connect(func(text: String) -> void: submitted.append(text))
+	menu.open("")
+	menu.set_name_text("bad name!")
+	var refused: bool = not menu.button_enabled() and menu.error_text() != ""
+	menu.set_name_text("Ana")
+	var accepted: bool = menu.button_enabled() and menu.error_text() == ""
+	menu.line_edit.text_submitted.emit("Ana")
+	_check("the name screen refuses a bad name and gives a good one once", refused and accepted and submitted == ["Ana"], "%s %s %s" % [refused, accepted, submitted])
+	for node in [hud, minimap, menu, fake, five]:
+		node.free()
