@@ -29,6 +29,17 @@
         {"name": "position", "kind": "position", "step": 0.05, "range": 256.0},
         {"name": "value", "kind": "integer", "min": 1, "max": 4095, "signed": false, "note": "Points."}
       ]
+    },
+    {
+      "type": 4,
+      "name": "blip",
+      "note": "A coarse dot for the minimap and the scoreboard, one for each snake. Everybody sees every blip.",
+      "properties": [
+        {"name": "position", "kind": "position", "step": 4.0, "range": 256.0, "note": "In meters, rounded to 4 m."},
+        {"name": "owner", "kind": "integer", "min": 0, "max": 65535, "signed": false},
+        {"name": "score", "kind": "integer", "min": 0, "max": 65535, "signed": false},
+        {"name": "name", "kind": "integer", "min": 0, "max": 1152921504606846975, "signed": false, "note": "Up to 10 characters, 6 bits each; 0 means no name."}
+      ]
     }
   ]
 }
