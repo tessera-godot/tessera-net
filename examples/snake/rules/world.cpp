@@ -133,6 +133,8 @@ void World::Step(double dt_seconds) {
     }
     // 9. The world makes food again.
     MakeFood();
+    // 10. Too much food: the oldest goes.
+    TrimFood();
 }
 
 std::vector<std::pair<PlayerId, DeathCause>> World::FindCollisions() const {
@@ -265,6 +267,21 @@ void World::MakeFood() {
         AddFood(Vec2{x, z}, rules_.food_value);
         points_spawned_ += rules_.food_value;
     }
+}
+
+// The pieces are in the order they were made, so the oldest are the first ones. A piece that leaves this way
+// is announced like one that was eaten, and its points are counted as decayed, so that none is lost from the
+// books.
+void World::TrimFood() {
+    if (foods_.size() <= rules_.food_cap) {
+        return;
+    }
+    const std::size_t excess = foods_.size() - rules_.food_cap;
+    for (std::size_t i = 0; i < excess; ++i) {
+        points_decayed_ += foods_[i].value;
+        events_.food_removed.push_back(foods_[i].id);
+    }
+    foods_.erase(foods_.begin(), foods_.begin() + static_cast<std::ptrdiff_t>(excess));
 }
 
 void World::MoveSnakes(double dt_seconds) {

@@ -68,6 +68,7 @@ add_executable(snake_rules_tests
                tests/test_world_death.cpp
                tests/test_world_eating.cpp
                tests/test_world_food.cpp
+               tests/test_world_food_cap.cpp
                tests/test_world_players.cpp
                tests/test_world_scale.cpp
                ${SNAKE_TEST_SUPPORT})

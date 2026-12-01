@@ -113,7 +113,7 @@ ScaleResult RunScale(const Rules& rules, uint64_t seed, int steps, bool check) {
             result.anyone_at_the_maximum_score =
                 result.anyone_at_the_maximum_score || snake->score == rules.max_score;
         }
-        ok = ok && world.TotalPoints() + world.PointsLost() == world.PointsSpawned();
+        ok = ok && world.TotalPoints() + world.PointsLost() + world.PointsDecayed() == world.PointsSpawned();
         ok = ok && world.Players().size() == 128;
         ok = ok && world.SnakeCount() + waiting == 128;
         result.invariants_hold = result.invariants_hold && ok;
@@ -167,6 +167,7 @@ TESSERA_TEST(many_deaths_in_one_step_do_not_make_eating_slow) {
     // the best of five is used.)
     Rules rules;
     rules.food_target = 12600;
+    rules.food_cap = rules.food_target;
     double best_ms = 1.0e9;
     for (int attempt = 0; attempt < 5; ++attempt) {
         World world(rules, 41);

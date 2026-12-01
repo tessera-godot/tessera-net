@@ -95,6 +95,9 @@ std::string Rules::Validate() const {
     if (max_food_per_death == 0) {
         return "max_food_per_death: must be at least 1";
     }
+    if (food_cap < food_target) {
+        return "food_cap: must not be below food_target";
+    }
     return std::string();
 }
 

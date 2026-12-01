@@ -270,7 +270,8 @@ TESSERA_TEST(total_points_stay_accounted_for_in_a_long_run) {
         const snake::Events events = world.TakeEvents();
         deaths += static_cast<int>(events.died.size());
         steps_with_food_eaten += events.food_removed.empty() ? 0 : 1;
-        balanced = balanced && world.TotalPoints() + world.PointsLost() == world.PointsSpawned();
+        balanced = balanced &&
+                   world.TotalPoints() + world.PointsLost() + world.PointsDecayed() == world.PointsSpawned();
     }
     TESSERA_CHECK(balanced);
     TESSERA_CHECK(deaths > 0);

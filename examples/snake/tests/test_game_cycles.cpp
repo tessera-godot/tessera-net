@@ -293,3 +293,21 @@ TESSERA_TEST(a_tick_rate_that_could_tunnel_is_refused_and_stop_after_stops) {
         TESSERA_CHECK(arena.host->StopRequested());
     }
 }
+
+TESSERA_TEST(food_cap_removes_the_entities_too) {
+    GameOptions options = QuietOptions();
+    options.rules.food_cap = 5;
+    Arena arena(options);
+    ClientReplica& client = arena.AddClient();
+    arena.Join(client);
+    Place(arena, client.ConnectionId(), Vec2{0.0f, 0.0f}, 2.0f * kHalfPi, 0);
+    for (int i = 0; i < 12; ++i) {
+        arena.GetWorld().AddFood(Vec2{static_cast<float>(i), 2.0f}, 1);
+    }
+    arena.Step(6);
+    // Seven pieces went, and so did their entities; the client near them sees the five that stayed.
+    TESSERA_CHECK(arena.GetWorld().Foods().size() == 5);
+    TESSERA_CHECK(arena.game.FoodEntityCount() == 5);
+    TESSERA_CHECK(arena.CountSeen(client, schema::kFoodType) == 5);
+    TESSERA_CHECK(arena.game.EntitiesMatchWorld());
+}

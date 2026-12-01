@@ -125,6 +125,11 @@ public:
     uint64_t PointsLost() const noexcept {
         return points_lost_;
     }
+    /// The points of the food that went because the world had more than `Rules::food_cap` pieces. What is
+    /// in the world, what was lost and what decayed add up to what the game spawned.
+    uint64_t PointsDecayed() const noexcept {
+        return points_decayed_;
+    }
 
 private:
     void Spawn(PlayerId player);
@@ -134,6 +139,7 @@ private:
     void EatFood(const std::vector<std::pair<PlayerId, DeathCause>>& dying);
     void KillSnake(PlayerId player, DeathCause cause);
     void MakeFood();
+    void TrimFood();
 
     Rules rules_;
     Rng rng_;
@@ -146,6 +152,7 @@ private:
     std::map<PlayerId, uint32_t> waiting_;
     uint64_t points_spawned_ = 0;
     uint64_t points_lost_ = 0;
+    uint64_t points_decayed_ = 0;
 };
 
 } // namespace snake
