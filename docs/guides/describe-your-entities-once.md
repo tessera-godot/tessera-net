@@ -152,6 +152,42 @@ The names come from your file: the type `monster` gives `MakeMonsterTable` and `
 `health` gives the column `health`. The [schema file reference](../reference/schema-file.md#the-generated-header) lists
 all of them.
 
+A table is only data. To run a game on it, with players that connect and a tick that moves things, you use the server
+library as well: `tessera_server`, which holds the `IGameLogic` that your game implements and the `ServerHost` that
+calls it (in `server/include/tessera/server/`). It is built when you switch on `TESSERA_BUILD_SERVER`, which switches the
+schema tool on too, so it takes the place of `TESSERA_BUILD_SCHEMA_TOOL`. The [snake example](../../examples/snake/README.md),
+which is a game and not only a table, does it in the lines before `add_subdirectory`:
+
+<!-- source: examples/snake/CMakeLists.txt -->
+```cmake
+set(TESSERA_BUILD_SERVER ON CACHE BOOL "" FORCE)
+if(SNAKE_WITH_ENET)
+    set(TESSERA_BUILD_ENET ON CACHE BOOL "" FORCE)
+endif()
+add_subdirectory("${TESSERA_NET_DIR}" tessera-net)
+```
+
+ENet, which carries the packets over a real UDP port, is only fetched when `TESSERA_BUILD_ENET` is on (that also builds
+the programs of `bench/head-to-head`), so a game that is only tried in memory does not need it. If ENet is already on your
+disk, point the build at that copy and nothing is downloaded:
+
+<!-- shell -->
+```text
+cmake -S examples/snake -B build/snake -DSNAKE_WITH_ENET=ON -DFETCHCONTENT_SOURCE_DIR_ENET=<folder of ENet> -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+```
+
+If you build with the sanitizers (`-DTESSERA_SANITIZE=address,undefined`, for instance), this repository builds its own code
+with them, and only its own: the targets of your project need the same options, or the two will not link. The snake
+example repeats them:
+
+<!-- source: examples/snake/CMakeLists.txt -->
+```cmake
+if(TESSERA_SANITIZE)
+    add_compile_options(-fsanitize=${TESSERA_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=all)
+    add_link_options(-fsanitize=${TESSERA_SANITIZE})
+endif()
+```
+
 ## 5. Use it in Godot
 
 The script is written into the folder of your Godot project. The `godot/` folder of the example stands for it: there is
