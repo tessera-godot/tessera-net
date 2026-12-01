@@ -98,6 +98,7 @@ registered by this project when you give `-DSNAKE_WITH_ENET=ON -DSNAKE_GODOT=<Go
 ## What has been tried
 
 The server side was built and tested on Windows (Visual Studio 2022) and in a Linux container (gcc and clang). The two
-Godot tests passed on Windows, with Godot 4.7.2 and the Debug extension. A client without a window, the real server and a
-dozen bots were run together there, and the screens were looked at in screenshots of a window. Nobody has played it with a
-keyboard yet, so the feel of the turns, the size of the world and the amount of food are starting values to tune.
+Godot tests passed on Windows with Godot 4.7.2 and the Debug extension, and in the container with a Godot 4.7.2 built from
+source (the first test with gcc and with clang, the second with gcc). A client without a window, the real server and a
+dozen bots were run together on Windows, and the screens were looked at in screenshots of a window there. Nobody has played
+it with a keyboard yet, so the feel of the turns, the size of the world and the amount of food are starting values to tune.
