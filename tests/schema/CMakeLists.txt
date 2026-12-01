@@ -56,19 +56,26 @@ add_test(NAME tessera_schema_function_usage
                  -DWORK=${CMAKE_CURRENT_BINARY_DIR}/function_usage/$<CONFIG>
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_function_usage.cmake)
 
-# The example project (examples/game-schema), copied and built as a project of its own that brings this repository in
-# as a folder: what a game does. It configures and builds the core library and the tool a second time, which takes
-# about a minute, so it is off unless asked for.
-option(TESSERA_TEST_SCHEMA_PROJECT "Also build the schema example as a separate project and test it (about a minute)" OFF)
+# The example projects (examples/game-schema and examples/snake), each copied and built as a project of its own that
+# brings this repository in as a folder: what a game does. Each one configures and builds the core library and the
+# tool a second time, which takes a few minutes in all, so they are off unless asked for.
+option(TESSERA_TEST_SCHEMA_PROJECT "Also build the example projects (game-schema and snake) as separate projects and test them (a few minutes)" OFF)
 if(TESSERA_TEST_SCHEMA_PROJECT)
-    add_test(NAME tessera_schema_in_a_project
-             COMMAND ${CMAKE_COMMAND} -DREPO=${PROJECT_SOURCE_DIR} -DEXAMPLE=${PROJECT_SOURCE_DIR}/examples/game-schema
-                     -DTOOL=$<TARGET_FILE:tessera_schema> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/project/$<CONFIG>
-                     -DGENERATOR=${CMAKE_GENERATOR} -DPLATFORM=${CMAKE_GENERATOR_PLATFORM}
-                     -DCXX=${CMAKE_CXX_COMPILER} -DCONFIG=$<CONFIG>
-                     -DCMAKE_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}
-                     -DCMAKE_GENERATOR_INSTANCE=${CMAKE_GENERATOR_INSTANCE}
-                     -DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/check_project.cmake)
-    set_tests_properties(tessera_schema_in_a_project PROPERTIES TIMEOUT 900)
+    foreach(example IN ITEMS "tessera_schema_in_a_project|game-schema|project|check_project" "tessera_snake_in_a_project|snake|snake_project|check_snake_project")
+        string(REPLACE "|" ";" parts "${example}")
+        list(GET parts 0 test_name)
+        list(GET parts 1 folder)
+        list(GET parts 2 work)
+        list(GET parts 3 script)
+        add_test(NAME ${test_name}
+                 COMMAND ${CMAKE_COMMAND} -DREPO=${PROJECT_SOURCE_DIR} -DEXAMPLE=${PROJECT_SOURCE_DIR}/examples/${folder}
+                         -DTOOL=$<TARGET_FILE:tessera_schema> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${work}/$<CONFIG>
+                         -DGENERATOR=${CMAKE_GENERATOR} -DPLATFORM=${CMAKE_GENERATOR_PLATFORM}
+                         -DCXX=${CMAKE_CXX_COMPILER} -DCONFIG=$<CONFIG>
+                         -DCMAKE_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}
+                         -DCMAKE_GENERATOR_INSTANCE=${CMAKE_GENERATOR_INSTANCE}
+                         -DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/${script}.cmake)
+        set_tests_properties(${test_name} PROPERTIES TIMEOUT 900)
+    endforeach()
 endif()

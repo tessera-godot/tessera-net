@@ -19,19 +19,7 @@ foreach(variable REPO EXAMPLE TOOL WORK GENERATOR CONFIG)
     endif()
 endforeach()
 
-# Runs a command and stops with a message that says which step it was, what was run and what it printed, when its
-# exit code is not `expected`. Leaves the exit code and the output in STEP_CODE and STEP_OUTPUT.
-function(run_step description expected)
-    execute_process(COMMAND ${ARGN}
-                    RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err)
-    set(STEP_CODE "${code}" PARENT_SCOPE)
-    set(STEP_OUTPUT "${out}${err}" PARENT_SCOPE)
-    if(NOT code EQUAL expected)
-        string(REPLACE ";" " " shown "${ARGN}")
-        message(FATAL_ERROR "Step \"${description}\" failed: expected exit code ${expected}, got ${code}.\n"
-                            "Command: ${shown}\nOutput:\n${out}${err}")
-    endif()
-endfunction()
+include("${CMAKE_CURRENT_LIST_DIR}/project_steps.cmake")
 
 set(project "${WORK}/project")
 set(build "${WORK}/build")
@@ -44,24 +32,7 @@ file(COPY "${EXAMPLE}/" DESTINATION "${project}")
 # The build has to write the script itself, or there would be nothing to compare.
 file(REMOVE "${script}")
 
-# The same generator, platform and compiler as the build that runs this test, so that the project is built with what
-# is known to work here (CXXFLAGS and the like come from the environment on their own).
-set(configure -S "${project}" -B "${build}" -G "${GENERATOR}" -DTESSERA_NET_DIR=${REPO})
-if(NOT "${PLATFORM}" STREQUAL "")
-    list(APPEND configure -A "${PLATFORM}")
-endif()
-# What picks the toolset and the program that builds is passed on too, when it was given.
-foreach(setting CMAKE_GENERATOR_TOOLSET CMAKE_GENERATOR_INSTANCE CMAKE_MAKE_PROGRAM)
-    if(NOT "${${setting}}" STREQUAL "")
-        list(APPEND configure -D${setting}=${${setting}})
-    endif()
-endforeach()
-if(NOT GENERATOR MATCHES "^Visual Studio")
-    list(APPEND configure -DCMAKE_BUILD_TYPE=${CONFIG})
-    if(NOT "${CXX}" STREQUAL "")
-        list(APPEND configure -DCMAKE_CXX_COMPILER=${CXX})
-    endif()
-endif()
+project_configure_arguments(configure "${project}" "${build}")
 
 run_step("configure the example as a project of its own" 0 "${CMAKE_COMMAND}" ${configure})
 if(STEP_OUTPUT MATCHES "Downloading|git clone|FetchContent")
