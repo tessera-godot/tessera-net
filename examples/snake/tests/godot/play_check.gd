@@ -75,7 +75,7 @@ func _process(_delta: float) -> bool:
 				print("turned %.2f rad, mean error %.3f m, max error %.3f m, snaps %d, over %d frames" % [turned, error_sum / maxf(error_count, 1), error_max, stats["snaps"], error_count])
 				_check("the head turned", turned > 5.0, "%.2f rad" % turned)
 				_check("the prediction never had to snap", stats["snaps"] == 0, str(stats["snaps"]))
-				_check("the prediction stayed close to the server", error_sum / maxf(error_count, 1) < 0.25, "%.3f m" % (error_sum / maxf(error_count, 1)))
+				_check("the prediction stayed close to the server", error_sum / maxf(error_count, 1) < 0.12, "%.3f m" % (error_sum / maxf(error_count, 1)))
 				_check("the head is still alive", main.own_head >= 0 and main.state == SnakeLogic.State.ALIVE)
 				_finish()
 	return false
