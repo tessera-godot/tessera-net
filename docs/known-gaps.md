@@ -31,6 +31,8 @@ could offer instead. Nothing here is a bug; these are the places where a game ha
 11. **Food had to be limited** (the game, not the repository): left alone, the food of the dead piles up without end, and in a small
     crowded world the server ran out of ids to send. There is a limit now, and the oldest pieces go when there are more.
 12. **A snake that is born can be run into at once.** There is no time of protection (also the game).
+13. **The client sends one input for each frame that is due, so a client below 30 frames a second sends fewer inputs than the server has
+    ticks.** The prediction counts a step for each input, so it falls behind and is corrected more. We have not measured it.
 
 ## What it costs
 
@@ -45,6 +47,6 @@ run; the times change by 10 percent or more.
 | 128, 60 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=60` | 65.1 kbps | 14.7 ms | 116, 2,738, 5,474 |
 | 128, 150 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=150` | 147.8 kbps | 30.6 ms | 107, 6,548, 7,997 |
 
-A tick is 33.3 ms at 30 ticks a second, so the last row leaves little room. In a world 40 m across with 128 players
+A tick is 33.3 ms at 30 ticks a second, so the last row leaves little room. In a world 80 m across with 128 players
 (`--half-size=40 --score=30`), crowded on purpose, the slowest ticks take longer than their time; the game would have to make the
 world larger or the crowd smaller, and nothing in this repository changes that.

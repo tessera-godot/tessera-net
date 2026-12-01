@@ -39,7 +39,7 @@ A and D, or the left and right arrows, turn your snake. The client asks for a na
 `user://snake.cfg`, which two clients on one machine share; `--name=Ana` skips the screen and does not remember the name,
 so two clients can have two names. Other arguments: `--host=`, `--port=`, `--turn=left` or `--turn=right` (a turn that
 never changes, for trying things without a keyboard) and `--stats` (a line a second about the connection and the
-prediction, in the console). If the connection drops, the client tries again on its own, as a new player.
+prediction, in the console). The client has the code of the demo that tries again on its own when the connection drops, as a new player; it has not been tried from end to end.
 On Linux the steps are the same, with the presets `linux-extension-debug`, the target `snake_server` and the
 `godot` of your system.
 
@@ -100,5 +100,6 @@ registered by this project when you give `-DSNAKE_WITH_ENET=ON -DSNAKE_GODOT=<Go
 The server side was built and tested on Windows (Visual Studio 2022) and in a Linux container (gcc and clang). The two
 Godot tests passed on Windows with Godot 4.7.2 and the Debug extension, and in the container with a Godot 4.7.2 built from
 source (the first test with gcc and with clang, the second with gcc). A client without a window, the real server and a
-dozen bots were run together on Windows, and the screens were looked at in screenshots of a window there. Nobody has played
+dozen bots were run together on Windows, and a window was looked at in screenshots of the arena, the leaderboard, the minimap and
+the name screen. The screen of the death was not seen in a window. Nobody has played
 it with a keyboard yet, so the feel of the turns, the size of the world and the amount of food are starting values to tune.

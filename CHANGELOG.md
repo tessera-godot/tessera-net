@@ -37,10 +37,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   its own, runs its three tests, and checks that the script the build writes is the one kept in the example. Nothing else
   changed: the counts of the test programs are the same, no message, no protocol version (still 3), no hash, and nothing
   in the core library, the server library or the extension.
-- A Godot client for the snake game, in `examples/snake/godot`, a project that opens in the editor once the extension is built
-  with the presets of this repository: the arena seen from above, your own snake predicted (position and heading) and the
+- A Godot client for the snake game, in `examples/snake/godot`, a project that loads, without a window, once the extension is
+  built with the presets of this repository (it has not been opened in the editor with a window): the arena seen from above, your own snake predicted (position and heading) and the
   rest smoothed, your score and length, a leaderboard of the ten highest scores, a minimap of the whole world, and a screen
-  where you type a name that the other players see and that is remembered. It reconnects on its own, as the demo does. See
+  where you type a name that the other players see and that is remembered. The code to reconnect on its own, copied from the demo, is there, and it has not been tried from end to end. See
   `examples/snake/README.md` for how to run a server and two clients.
 - A fourth type in the snake schema, `blip`: one for each snake, always relevant (every player is sent every blip, wherever
   it is), with a position rounded to 4 m, the owner, the score and the name. The minimap and the leaderboard come from it. The
