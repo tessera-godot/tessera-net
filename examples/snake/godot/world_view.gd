@@ -94,13 +94,13 @@ func _collect() -> void:
 
 
 # What is written over a head: the name its blip shows, or "Player N" until the server has one.
-func _name_of(owner: int) -> String:
+func _name_of(owner_id: int) -> String:
 	var code := 0
-	var blip: int = main.blips.get(owner, -1)
+	var blip: int = main.blips.get(owner_id, -1)
 	if blip >= 0:
 		var value = main.client.get_property(blip, "name")
 		code = int(value) if value != null else 0
-	return SnakeLogic.display_name(owner, code)
+	return SnakeLogic.display_name(owner_id, code)
 
 
 func _draw() -> void:
@@ -162,8 +162,8 @@ func _draw_ball(canvas: CanvasItem, center: Vector2, radius: float, color: Color
 func _draw_eyes(center: Vector2, heading: float) -> void:
 	var front := Vector2(cos(heading), sin(heading))
 	var side := Vector2(-sin(heading), cos(heading))
-	for sign in [-1.0, 1.0]:
-		var eye: Vector2 = center + front * 0.3 + side * 0.28 * sign
+	for direction in [-1.0, 1.0]:
+		var eye: Vector2 = center + front * 0.3 + side * 0.28 * direction
 		draw_circle(eye, 0.18, Color.WHITE)
 		draw_circle(eye + front * 0.05, 0.09, Color.BLACK)
 

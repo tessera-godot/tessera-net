@@ -18,10 +18,10 @@ const OWN_BODY_LAGS := false
 var client := TesseraClient.new()
 var state := SnakeLogic.State.MENU
 var entities := {}  # entity id -> {"kind": SnakeLogic.KIND_*, "owner": int}
-var blips := {}  # owner -> entity id of its blip, one for each snake that is alive
+var blips := {}  # owner_id -> entity id of its blip, one for each snake that is alive
 var own_head := -1  # the head of your snake, while it is alive
 var own_blip := -1
-var own_owner := -1  # the number the server gave this connection, once connected: the owner of your snake
+var own_owner := -1  # the number the server gave this connection, once connected: the owner_id of your snake
 var last_score := 0  # the score of the last snake of yours, for the screen of the death
 var last_position := Vector2.ZERO  # where the head of your snake was last seen
 var last_heading := 0.0
@@ -212,11 +212,11 @@ func shown_heading(id: int) -> Variant:
 func _on_entity_appeared(id: int) -> void:
 	var kind := SnakeLogic.kind_of(client, id)
 	var owner_value = client.get_property(id, "owner")
-	var owner := -1 if owner_value == null else int(owner_value)
-	entities[id] = {"kind": kind, "owner": owner}
-	var mine := owner >= 0 and owner == own_owner
+	var owner_id := -1 if owner_value == null else int(owner_value)
+	entities[id] = {"kind": kind, "owner": owner_id}
+	var mine := owner_id >= 0 and owner_id == own_owner
 	if kind == SnakeLogic.KIND_BLIP:
-		blips[owner] = id
+		blips[owner_id] = id
 		if mine:
 			own_blip = id
 	elif kind == SnakeLogic.KIND_HEAD and mine:
@@ -327,14 +327,14 @@ func _leave() -> void:
 # (x and z, in meters, as the server rounded it)}.
 func blip_entries() -> Array:
 	var result := []
-	for owner in blips:
-		var id: int = blips[owner]
+	for owner_id in blips:
+		var id: int = blips[owner_id]
 		var where = client.get_property(id, "position")
 		var score = client.get_property(id, "score")
 		var code = client.get_property(id, "name")
 		if where == null or score == null or code == null:
 			continue
-		result.append({"owner": owner, "score": int(score), "name": int(code), "position": Vector2(where.x, where.z)})
+		result.append({"owner": owner_id, "score": int(score), "name": int(code), "position": Vector2(where.x, where.z)})
 	return result
 
 

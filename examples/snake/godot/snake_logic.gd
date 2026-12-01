@@ -110,13 +110,13 @@ static func name_error(text: String) -> String:
 
 
 # What is written for a player: the name, or "Player N" while the server has not been told one.
-static func display_name(owner: int, code: int) -> String:
+static func display_name(owner_id: int, code: int) -> String:
 	var text := decode_name(code)
-	return text if not text.is_empty() else "Player %d" % (owner + 1)
+	return text if not text.is_empty() else "Player %d" % (owner_id + 1)
 
 
-static func owner_color(owner: int) -> Color:
-	return COLORS[posmod(owner, COLORS.size())]
+static func owner_color(owner_id: int) -> Color:
+	return COLORS[posmod(owner_id, COLORS.size())]
 
 
 # The head and the segments of a snake with this score, as the rules count them (Rules::SegmentsFor, and the head).
@@ -143,7 +143,7 @@ static func kind_of(client: TesseraClient, id: int) -> int:
 	return KIND_UNKNOWN
 
 
-# The lines of the leaderboard from the blips ({"owner", "score", "name"}): the highest scores first, the lower owner
+# The lines of the leaderboard from the blips ({"owner", "score", "name"}): the highest scores first, the lower owner_id
 # first among equals, at most LEADERBOARD_LINES of them.
 static func leaderboard_rows(blips: Array) -> Array:
 	var sorted := blips.duplicate()
