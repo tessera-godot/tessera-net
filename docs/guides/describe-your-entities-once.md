@@ -228,7 +228,8 @@ has four in one file: `head`, `segment`, `food` and `blip`. This is what it does
 **An entity is made and removed in three calls, in an order.** When an entity that lives in the world is made, it gets a
 row in its table, a place in the grid, and a message to the relevancy engine; when it goes, it leaves the grid, then the
 table, and then the relevancy engine is told. Nothing warns you when one of the calls is missing. The snake example keeps
-the three in two small functions, so that no kind of entity can forget one:
+the three in two small functions, used for the heads, the segments and the food, so that these cannot forget one (the blip, which is
+not in the grid, is made and removed by hand, with the two calls it needs):
 
 <!-- source: examples/snake/server/game.cpp -->
 ```cpp
@@ -281,8 +282,8 @@ character and room for ten. The size of that integer is the one of the `name` pr
 ```
 
 The conversions between the text and the number are a few lines on each side, in `examples/snake/rules/name.hpp` and in
-`examples/snake/godot/snake_logic.gd`, and a test checks that both give the same numbers. Six bits hold 64 symbols, so the
-alphabet is the letters, the digits and the underscore. An input is not reliable, so the client of the example keeps
+`examples/snake/godot/snake_logic.gd`, and a test checks that both give the same numbers. Six bits hold 64 values, and the value 0 is kept free
+to end a name, so the alphabet has 63 symbols: the letters, the digits and the underscore. An input is not reliable, so the client of the example keeps
 sending the name until the blip it is shown on has it.
 
 **An angle, and a client that predicts a curve.** The head of a snake has a `heading` of the kind `angle`. A snake that
