@@ -43,6 +43,12 @@ template <class Table> void DestroyIn(Table& table, tessera::server::ServerConte
     context.replication.Relevancy().OnEntityDestroyed(id);
 }
 
+// The blip is not in the grid, because everybody sees it wherever it is: it only has to be told to the
+// relevancy engine. Its position is rounded to the step of the blip.
+float RoundToStep(float meters) {
+    return std::round(meters / Game::kBlipStep) * Game::kBlipStep;
+}
+
 } // namespace
 
 Game::Game(GameOptions options) : options_(std::move(options)) {
@@ -68,6 +74,8 @@ Game::Game(GameOptions options) : options_(std::move(options)) {
             "snake game: a piece of food of a dead snake could be worth more than the value of "
             "the schema holds (raise max_food_per_death or lower max_score)");
     }
+    static_assert(schema::kBlipNameMax >= static_cast<int64_t>((uint64_t{1} << (6 * kNameMaxChars)) - 1),
+                  "the name of a blip has to hold ten characters of six bits");
     if (static_cast<double>(rules.half_size) + 20.0 > static_cast<double>(schema::kHeadPositionRange)) {
         throw std::invalid_argument(
             "snake game: the world does not fit in the range of the positions of the schema");
@@ -89,6 +97,11 @@ tessera::server::WorldSetup Game::DescribeWorld() {
     setup.replication.rate_kbps = options_.rate_kbps;
     setup.replication.peak_kbps = options_.peak_kbps;
     setup.replication.type_weight[schema::kHeadType] = kHeadWeight;
+    // Everybody sees every blip, where it is, so the blip does not use the grid (its entity is never put in
+    // it): the minimap shows the whole world, and so does the scoreboard.
+    setup.relevancy.types[schema::kBlipType] =
+        tessera::net::TypeRelevancy{tessera::net::RelevancyMode::AlwaysRelevant, 0.0f, 0.0f};
+    setup.replication.type_weight[schema::kBlipType] = kBlipWeight;
     return setup;
 }
 
@@ -106,6 +119,7 @@ void Game::OnStart(tessera::server::ServerContext& context) {
     heads_ = schema::MakeHeadTable(context.shard_id);
     segments_ = schema::MakeSegmentTable(context.shard_id);
     foods_ = schema::MakeFoodTable(context.shard_id);
+    blips_ = schema::MakeBlipTable(context.shard_id);
     // The first food, which the world made when it was built.
     ApplyEvents();
     context.log.Info("snake game: " + std::to_string(foods_->AliveCount()) + " pieces of food");
@@ -121,6 +135,7 @@ void Game::OnTick(double dt_seconds) {
         } else {
             world_->RemovePlayer(command.player);
             turns_.erase(command.player);
+            names_.erase(command.player);
         }
     }
     commands_.clear();
@@ -138,6 +153,7 @@ void Game::OnTick(double dt_seconds) {
     context_->replication.Refresh(*heads_);
     context_->replication.Refresh(*segments_);
     context_->replication.Refresh(*foods_);
+    context_->replication.Refresh(*blips_);
     // 7.
     ++ticks_;
     if (options_.stop_after_ticks > 0 && ticks_ >= options_.stop_after_ticks) {
@@ -154,9 +170,14 @@ void Game::OnPlayerDisconnected(tessera::net::ConnectionId player) {
 }
 
 void Game::OnPlayerInput(tessera::net::ConnectionId player, uint32_t, std::span<const uint8_t> bytes) {
-    // The bytes come from the client: an input that says nothing is ignored, and any other byte is a turn.
+    // The bytes come from the client: an input that says nothing is ignored, and any other first byte is a
+    // turn...
     if (const std::optional<Turn> turn = TurnFromInput(bytes)) {
         turns_[player] = *turn;
+    }
+    // ...and a name that is not one is ignored, whatever else the input says.
+    if (const std::optional<uint64_t> name = NameFromInput(bytes)) {
+        names_[player] = *name;
     }
 }
 
@@ -201,8 +222,30 @@ void Game::CreateEntities(PlayerId player) {
     head.heading[created.head.where.slot] = snake->heading;
     head.owner[created.head.where.slot] = static_cast<uint16_t>(player);
     head.score[created.head.where.slot] = static_cast<uint16_t>(snake->score);
+    CreateBlip(player, *snake, created);
     entities_.emplace(player, std::move(created));
     // The segments come in UpdateEntities, which makes as many as the body has.
+}
+
+void Game::CreateBlip(PlayerId player, const Snake& snake, Entities& entities) {
+    Part& part = entities.blip;
+    part.id = blips_->Create();
+    if (part.id.IsNull()) {
+        context_->log.Warn("snake game: a table of entities is full");
+        return;
+    }
+    const auto found = blips_->Find(part.id);
+    part.where = tessera::net::SlotLocation{found->page, found->slot};
+    auto& columns = blips_->Columns(found->page);
+    columns.position_x[found->slot] = RoundToStep(snake.head.x);
+    columns.position_y[found->slot] = 0.0f;
+    columns.position_z[found->slot] = RoundToStep(snake.head.z);
+    columns.owner[found->slot] = static_cast<uint16_t>(player);
+    columns.score[found->slot] = static_cast<uint16_t>(snake.score);
+    const auto name = names_.find(player);
+    columns.name[found->slot] = name == names_.end() ? 0 : name->second;
+    blips_->MarkDirty(part.id);
+    context_->replication.Relevancy().OnEntityCreated(part.id);
 }
 
 void Game::DestroyEntities(PlayerId player) {
@@ -214,6 +257,10 @@ void Game::DestroyEntities(PlayerId player) {
         DestroyIn(*segments_, *context_, part.id);
     }
     DestroyIn(*heads_, *context_, found->second.head.id);
+    if (!found->second.blip.id.IsNull()) {
+        blips_->Destroy(found->second.blip.id);
+        context_->replication.Relevancy().OnEntityDestroyed(found->second.blip.id);
+    }
     entities_.erase(found);
 }
 
@@ -255,6 +302,23 @@ void Game::UpdateEntities() {
             head.score[slot] = score;
             heads_->MarkDirty(entities.head.id);
             moves_.push_back(tessera::net::PendingMove{entities.head.id, snake->head.x, 0.0f, snake->head.z});
+        }
+        // The blip: only when what it shows has changed (the place only when the rounded one has).
+        if (!entities.blip.id.IsNull()) {
+            auto& blip = blips_->Columns(entities.blip.where.page);
+            const uint32_t blip_slot = entities.blip.where.slot;
+            const float blip_x = RoundToStep(snake->head.x);
+            const float blip_z = RoundToStep(snake->head.z);
+            const auto name = names_.find(player);
+            const uint64_t name_code = name == names_.end() ? 0 : name->second;
+            if (blip.position_x[blip_slot] != blip_x || blip.position_z[blip_slot] != blip_z ||
+                blip.score[blip_slot] != score || blip.name[blip_slot] != name_code) {
+                blip.position_x[blip_slot] = blip_x;
+                blip.position_z[blip_slot] = blip_z;
+                blip.score[blip_slot] = score;
+                blip.name[blip_slot] = name_code;
+                blips_->MarkDirty(entities.blip.id);
+            }
         }
         // The body: as many segments as the snake has, and each where it is.
         while (entities.segments.size() > snake->body.size()) {
@@ -303,6 +367,10 @@ std::size_t Game::FoodEntityCount() const noexcept {
     return foods_ ? foods_->AliveCount() : 0;
 }
 
+std::size_t Game::BlipEntityCount() const noexcept {
+    return blips_ ? blips_->AliveCount() : 0;
+}
+
 bool Game::EntitiesMatchWorld() const {
     if (!world_ || !heads_) {
         return false;
@@ -330,6 +398,19 @@ bool Game::EntitiesMatchWorld() const {
             head.owner[slot] != player || head.score[slot] != snake->score) {
             return false;
         }
+        // ...and one blip, at the rounded place, with the score and the name of the player.
+        const Part& blip_part = found->second.blip;
+        if (blip_part.id.IsNull() || !blips_->IsAlive(blip_part.id)) {
+            return false;
+        }
+        const auto& blip = blips_->Columns(blip_part.where.page);
+        const auto name = names_.find(player);
+        if (blip.position_x[blip_part.where.slot] != RoundToStep(snake->head.x) ||
+            blip.position_z[blip_part.where.slot] != RoundToStep(snake->head.z) ||
+            blip.owner[blip_part.where.slot] != player || blip.score[blip_part.where.slot] != snake->score ||
+            blip.name[blip_part.where.slot] != (name == names_.end() ? 0 : name->second)) {
+            return false;
+        }
         for (std::size_t i = 0; i < snake->body.size(); ++i) {
             const Part& part = found->second.segments[i];
             const auto& columns = segments_->Columns(part.where.page);
@@ -339,7 +420,8 @@ bool Game::EntitiesMatchWorld() const {
             }
         }
     }
-    if (entities_.size() != snakes || heads_->AliveCount() != snakes || segments_->AliveCount() != segments) {
+    if (entities_.size() != snakes || heads_->AliveCount() != snakes || segments_->AliveCount() != segments ||
+        blips_->AliveCount() != snakes) {
         return false;
     }
     // Nothing is left in the grid that is not an entity, and every entity is in it.
