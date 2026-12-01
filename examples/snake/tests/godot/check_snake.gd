@@ -72,6 +72,9 @@ func _check_prediction() -> void:
 	var left := SnakeLogic.predict(start, PackedByteArray([0xFF]), 1.0 / SnakeLogic.TICK_RATE)
 	var right := SnakeLogic.predict(start, PackedByteArray([1, 1, 65]), 1.0 / SnakeLogic.TICK_RATE)
 	_check("turns change the heading by the turn rate", _near(left["heading"], -turn_step) and _near(right["heading"], turn_step), "%s and %s" % [left["heading"], right["heading"]])
+	# The head turns first and then walks, as the server does: after one step to the left it has walked along the new heading.
+	var turned_first := absf(left["position"].x - (10.0 + cos(-turn_step) * step)) < 1e-6 and absf(left["position"].z - (-5.0 + sin(-turn_step) * step)) < 1e-6
+	_check("the head turns before it walks", turned_first, str(left["position"]))
 	var near_pi := SnakeLogic.predict({"position": Vector3.ZERO, "heading": PI - 0.01}, PackedByteArray([1]), 1.0 / SnakeLogic.TICK_RATE)
 	_check("heading wraps near pi", near_pi["heading"] < 0.0 and near_pi["heading"] > -PI - 1e-4, str(near_pi["heading"]))
 	var same := SnakeLogic.predict(start, PackedByteArray(), 1.0 / SnakeLogic.TICK_RATE)
