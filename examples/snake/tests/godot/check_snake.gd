@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: Apache-2.0
+# Checks the Godot project of the snake example without a window: that the schema is the server's, that the
+# numbers the client copied from the rules are the rules', and the plain functions of snake_logic.gd.
+# Run by run_snake_godot.py, which passes what only the build knows (--server-hash=, --speed=, ...).
+extends SceneTree
+
+var failures := 0
+var arguments := {}
+
+
+func _initialize() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--") and argument.contains("="):
+			var parts := argument.substr(2).split("=", true, 1)
+			arguments[parts[0]] = parts[1]
+	_check_extension_and_schema()
+	_check_copied_numbers()
+	_check_steering()
+	_check_prediction()
+	_check_names()
+	_check_screen_numbers()
+	_check_name_file()
+	_check_reconnection()
+	_check_scene()
+	if failures > 0:
+		print("SNAKE CHECK FAIL: %d" % failures)
+		quit(1)
+	else:
+		print("SNAKE CHECK PASS")
+		quit(0)
+
+
+func _check(name: String, condition: bool, detail := "") -> void:
+	if condition:
+		print("OK ", name)
+	else:
+		failures += 1
+		print("FAIL ", name, ": ", detail)
+
+
+func _near(a: float, b: float, tolerance := 1e-4) -> bool:
+	return absf(a - b) <= tolerance
+
+
+func _check_extension_and_schema() -> void:
+	_check("extension classes exist", ClassDB.class_exists("TesseraClient") and ClassDB.class_exists("TesseraSchema"))
+	var schema := SnakeSchema.create()
+	_check("schema is valid", schema != null and schema.is_valid())
+	_check("schema hash is the one of the script", schema.get_hash() == SnakeSchema.HASH, "%d against %d" % [schema.get_hash(), SnakeSchema.HASH])
+	_check("script hash is the one of the server's schema file", str(SnakeSchema.HASH) == arguments.get("server-hash", ""), "%s against %s" % [SnakeSchema.HASH, arguments.get("server-hash", "")])
+	_check("blip type is 4", SnakeSchema.TYPE_BLIP == 4)
+
+
+func _check_copied_numbers() -> void:
+	_check("speed is the one of the rules", _near(SnakeLogic.SPEED, float(arguments.get("speed", "-1"))), "%s against %s" % [SnakeLogic.SPEED, arguments.get("speed")])
+	_check("turn rate is the one of the rules", _near(SnakeLogic.TURN_RATE, float(arguments.get("turn-rate", "-1"))), "%s against %s" % [SnakeLogic.TURN_RATE, arguments.get("turn-rate")])
+	_check("points per segment is the one of the rules", SnakeLogic.POINTS_PER_SEGMENT == int(arguments.get("points-per-segment", "-1")), "%s against %s" % [SnakeLogic.POINTS_PER_SEGMENT, arguments.get("points-per-segment")])
+	_check("max segments is the one of the rules", SnakeLogic.MAX_SEGMENTS == int(arguments.get("max-segments", "-1")), "%s against %s" % [SnakeLogic.MAX_SEGMENTS, arguments.get("max-segments")])
+
+
+func _check_steering() -> void:
+	_check("keys become input bytes", SnakeLogic.input_byte(true, false) == 0xFF and SnakeLogic.input_byte(false, true) == 1 and SnakeLogic.input_byte(false, false) == 0 and SnakeLogic.input_byte(true, true) == 0)
+
+
+func _check_prediction() -> void:
+	var start := {"position": Vector3(10.0, 0.0, -5.0), "heading": 0.0}
+	var straight := SnakeLogic.predict(start, PackedByteArray([0]), 1.0 / SnakeLogic.TICK_RATE)
+	var step := SnakeLogic.SPEED / SnakeLogic.TICK_RATE
+	_check("straight step goes along the heading", _near(straight["position"].x, 10.0 + step) and _near(straight["position"].z, -5.0) and _near(straight["heading"], 0.0), str(straight))
+	var turn_step := SnakeLogic.TURN_RATE / SnakeLogic.TICK_RATE
+	var left := SnakeLogic.predict(start, PackedByteArray([0xFF]), 1.0 / SnakeLogic.TICK_RATE)
+	var right := SnakeLogic.predict(start, PackedByteArray([1, 1, 65]), 1.0 / SnakeLogic.TICK_RATE)
+	_check("turns change the heading by the turn rate", _near(left["heading"], -turn_step) and _near(right["heading"], turn_step), "%s and %s" % [left["heading"], right["heading"]])
+	var near_pi := SnakeLogic.predict({"position": Vector3.ZERO, "heading": PI - 0.01}, PackedByteArray([1]), 1.0 / SnakeLogic.TICK_RATE)
+	_check("heading wraps near pi", near_pi["heading"] < 0.0 and near_pi["heading"] > -PI - 1e-4, str(near_pi["heading"]))
+	var same := SnakeLogic.predict(start, PackedByteArray(), 1.0 / SnakeLogic.TICK_RATE)
+	_check("empty input leaves the state", same == start)
+	var state := start
+	for i in 30:
+		state = SnakeLogic.predict(state, PackedByteArray([0]), 1.0 / SnakeLogic.TICK_RATE)
+	_check("thirty straight steps walk one second", _near(state["position"].x, 10.0 + SnakeLogic.SPEED, 1e-3), str(state["position"]))
+	# 64 steps of a turn that adds up to a whole circle bring the head back where it began.
+	var circle := start
+	var dt := TAU / (SnakeLogic.TURN_RATE * 64.0)
+	for i in 64:
+		circle = SnakeLogic.predict(circle, PackedByteArray([1]), dt)
+	_check("a full circle comes back", _near(circle["position"].x, 10.0, 1e-3) and _near(circle["position"].z, -5.0, 1e-3) and _near(wrapf(circle["heading"], -PI, PI), 0.0, 1e-3), str(circle))
+
+
+func _check_names() -> void:
+	var known := {"A": 1, "Renan": 678332370, "a_b": 118747, "Player1": 3758629960080, "0123456789": 1134330681655262645, "zzzzzzzzzz": 951617749834222900, "__________": 1152921504606846975}
+	var all_match := true
+	var round_trip := true
+	for text in known:
+		if SnakeLogic.encode_name(text) != known[text]:
+			all_match = false
+		if SnakeLogic.decode_name(known[text]) != text:
+			round_trip = false
+	_check("names encode to the numbers the server uses", all_match)
+	_check("those numbers decode to the names", round_trip)
+	var refused := SnakeLogic.encode_name("") == -1 and SnakeLogic.encode_name("abcdefghijk") == -1 and SnakeLogic.encode_name("a b") == -1 and SnakeLogic.encode_name("a-b") == -1 and SnakeLogic.encode_name("é") == -1
+	_check("wrong names are refused", refused)
+	var every := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
+	var lengths_ok := true
+	for length in range(1, 11):
+		var text := ""
+		for i in length:
+			text += every[(i * 7 + length) % every.length()]
+		lengths_ok = lengths_ok and SnakeLogic.decode_name(SnakeLogic.encode_name(text)) == text
+	_check("names of every length come back", lengths_ok and SnakeLogic.decode_name(0) == "")
+	_check("a blip without a name is Player N", SnakeLogic.display_name(0, 0) == "Player 1" and SnakeLogic.display_name(41, 0) == "Player 42" and SnakeLogic.display_name(6, 0) == "Player 7" and SnakeLogic.display_name(6, SnakeLogic.encode_name("Ana")) == "Ana")
+	var phrase := "Use 1 to 10 letters, digits or _"
+	_check("the name screen explains what is wrong", SnakeLogic.name_error("Ana") == "" and SnakeLogic.name_error("") == phrase and SnakeLogic.name_error("a b") == phrase and SnakeLogic.name_error("12345678901") == phrase)
+	var with_name := SnakeLogic.name_input(0xFF, "Ana")
+	_check("the input carries the turn, the kind and the name", with_name == PackedByteArray([0xFF, 1, 65, 110, 97]) and SnakeLogic.name_input(0, "") == PackedByteArray([0]) and SnakeLogic.name_input(1, "abcdefghij").size() <= 16)
+
+
+func _check_screen_numbers() -> void:
+	var colors := {}
+	for owner in 5:
+		colors[SnakeLogic.owner_color(owner)] = true
+	_check("five colors for the snakes", colors.size() == 5 and SnakeLogic.owner_color(5) == SnakeLogic.owner_color(0))
+	_check("the length of a snake follows its score", SnakeLogic.length_for_score(0) == 2 and SnakeLogic.length_for_score(3) == 3 and SnakeLogic.length_for_score(381) == 129 and SnakeLogic.length_for_score(65535) == 129)
+	var zoom_ok := _near(SnakeLogic.zoom_for(Vector2(1152, 648)), 1152.0 / 46.0)
+	for size in [Vector2(1152, 648), Vector2(1920, 1080), Vector2(3440, 1440), Vector2(400, 900)]:
+		var zoom := SnakeLogic.zoom_for(size)
+		zoom_ok = zoom_ok and size.x / zoom <= SnakeLogic.VIEW_WIDTH + 1e-3 and size.y / zoom <= SnakeLogic.VIEW_HEIGHT + 1e-3
+	_check("the window never shows more than the server sends", zoom_ok)
+	var blips := []
+	for i in 14:
+		blips.append({"owner": i, "score": (i % 5) * 10, "name": 0})
+	blips[3]["name"] = SnakeLogic.encode_name("Ana")
+	var rows := SnakeLogic.leaderboard_rows(blips)
+	var order_ok := rows.size() == 10
+	for i in range(1, rows.size()):
+		var before: Dictionary = rows[i - 1]
+		var row: Dictionary = rows[i]
+		order_ok = order_ok and (before["score"] > row["score"] or (before["score"] == row["score"] and before["owner"] < row["owner"]))
+	_check("the leaderboard is sorted, ties by owner, and cut at ten", order_ok and rows[0]["place"] == 1 and rows[9]["place"] == 10, str(rows))
+	var text_ok := false
+	for row in rows:
+		if row["owner"] == 3:
+			text_ok = row["text"] == "Ana"
+	_check("the leaderboard shows the names", text_ok and rows[0]["text"] == "Player %d" % (rows[0]["owner"] + 1))
+	var panel := Vector2(180, 180)
+	_check("the minimap puts the world in the panel", SnakeLogic.minimap_point(Vector2(-200, -200), panel) == Vector2(0, 0) and SnakeLogic.minimap_point(Vector2(200, 200), panel) == panel and SnakeLogic.minimap_point(Vector2(0, 0), panel) == panel / 2.0)
+
+
+func _check_name_file() -> void:
+	var path := "user://snake_check.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var absent := SnakeLogic.load_name(path) == ""
+	var saved := SnakeLogic.save_name(path, "Ana_7") == OK and SnakeLogic.load_name(path) == "Ana_7"
+	var refused := SnakeLogic.save_name(path, "bad name!") != OK and SnakeLogic.load_name(path) == "Ana_7"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	_check("the name is remembered in a file", absent and saved and refused, "%s %s %s" % [absent, saved, refused])
+
+
+func _check_reconnection() -> void:
+	_check("the waits between tries grow and stop growing", _near(SnakeLogic.reconnect_delay(1, 0.5), 0.5) and _near(SnakeLogic.reconnect_delay(3, 0.5), 2.0) and _near(SnakeLogic.reconnect_delay(30, 0.5), 5.0) and SnakeLogic.parse_port("0") == -1 and SnakeLogic.parse_port("7777") == 7777)
+	_check("a dropped connection is tried again unless it was left on purpose", SnakeLogic.wants_reconnect(TesseraClient.State.DISCONNECTED, false) and not SnakeLogic.wants_reconnect(TesseraClient.State.DISCONNECTED, true) and not SnakeLogic.wants_reconnect(TesseraClient.State.REJECTED, false) and SnakeLogic.reconnect_text(3.0, 2) == "reconnecting in 3 s (attempt 2)" and SnakeLogic.retry_is_due(1000, 1500) and not SnakeLogic.retry_is_due(-1, 1500) and SnakeLogic.retry_deadline(100, 1.5) == 1600 and _near(SnakeLogic.retry_seconds_left(1600, 100), 1.5))
+
+
+func _check_scene() -> void:
+	var scene := load("res://main.tscn") as PackedScene
+	var main := scene.instantiate() if scene != null else null
+	_check("the main scene loads and builds", scene != null and main != null and main.get_script() != null)
+	if main != null:
+		main.free()

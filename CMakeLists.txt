@@ -88,6 +88,12 @@ if(TESSERA_BUILD_EXTENSION)
     add_subdirectory(extension)
 endif()
 
+# The test of the Godot project of the snake example lives next to the one of the extension: it needs the same Godot.
+if(TESSERA_BUILD_EXTENSION AND TESSERA_BUILD_TESTS AND TESSERA_EXTENSION_GODOT AND EXISTS "${TESSERA_EXTENSION_GODOT}" AND
+   NOT TESSERA_SANITIZE)
+    add_subdirectory(tests/snake_godot)
+endif()
+
 if(TESSERA_BUILD_BENCH)
     add_subdirectory(bench)
 endif()
