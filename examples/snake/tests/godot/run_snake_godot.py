@@ -22,6 +22,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True  # importing the runner of the extension must not leave a __pycache__ in its folder
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "..", "extension", "tests"))
 import run_godot_e2e as base  # noqa: E402
 
