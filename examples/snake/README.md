@@ -104,5 +104,5 @@ The server side was built and tested on Windows (Visual Studio 2022) and in a Li
 Godot tests passed on Windows with Godot 4.7.2 and the Debug extension, and in the container with a Godot 4.7.2 built from
 source (the first test with gcc and with clang, the second with gcc). A client without a window, the real server and a
 dozen bots were run together on Windows, and a window was looked at in screenshots of the arena, the leaderboard, the minimap and
-the name screen. The screen of the death was not seen in a window. Nobody has played
-it with a keyboard yet, so the feel of the turns, the size of the world and the amount of food are starting values to tune.
+the name screen. The screen of the death was not seen in a window. One person has played it on Windows with the keyboard
+and the mouse, and it worked; the feel of the turns, the size of the world and the amount of food are still starting values to tune.
