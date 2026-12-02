@@ -7,6 +7,12 @@ food to grow, and die when a head runs into the body of another snake or out of 
 each other, and running into your own body does not kill. A snake that dies turns into food where it was, and a new
 one comes a moment later. The world keeps a limited amount of food: when there is more, the oldest goes.
 
+The snakes grow as they eat. The head and the body get wider with the score, from a radius of 0.5 m for a new snake to
+2 m for one with a thousand points, and it is the radius of each snake that counts when a head runs into a body, when two
+heads meet, when a head reaches a piece of food, and at the wall of the world. The food that a dead snake leaves is bigger,
+shines, and has the color of the snake, for about twenty seconds; then it is food like the rest, with the same points, in
+the same place.
+
 There is a Godot client, in `godot/`. It shows the arena from above, with the snakes as chains of circles, your score and
 length, a leaderboard of the ten highest scores, a minimap of the whole world, and a screen where you type the name that
 the other players see. Your own snake moves at once (the client guesses where the server will put it, and the server
@@ -51,11 +57,25 @@ repository (`../../../build/...`). If you copy the project somewhere else, chang
 
 To tune the game, edit the numbers in `rules/rules.hpp` (speed, how fast a snake turns, how many points make a segment,
 how much food there is and its limit, how long a dead player waits) and build `snake_server` again. The client copies
-four of them, because it has to guess the movement of your snake: `speed`, `turn_rate`, `points_per_segment` and
-`max_segments`, at the top of `godot/snake_logic.gd`. Change those in both places; a test of the client reads them from
+seven of them, because it has to guess the movement of your snake and draw each snake as wide as the server counts it:
+`speed`, `turn_rate`, `points_per_segment`, `max_segments`, `max_radius_scale`, `radius_full_score` and
+`max_view_scale`, at the top of `godot/snake_logic.gd`. Change those in both places; a test of the client reads them from
 `rules.hpp` and fails if they differ. The numbers of the rules do not change the schema, so the client does not need
 anything else. A change in `schema.json` is different: the build writes `godot/snake_schema.gd` again, commit it with the
 change, and let Godot read the project again (step 3).
+
+How the snakes grow is in three of those numbers. `max_radius_scale` (4) is how many times wider a snake of full size is
+than a new one, `radius_full_score` (1024) is the score where it stops growing, and in between the radius follows the square
+root of the score, so the first points count most. `dropped_food_ticks` (600, which is twenty seconds at 30 ticks a second)
+is how long the food of a dead snake stands out; the client does not copy it, because the server tells it when a piece
+stops standing out. To see a fat snake without eating a thousand pieces, put `radius_full_score` at 60 in `rules.hpp`
+and in `snake_logic.gd`, build `snake_server` again and start it again, and put the number back afterwards.
+
+A snake that has grown could see further, too, and `max_view_scale` is how much further: 1.5 would show it a window 69 m
+by 39 m instead of 46 m by 26 m, by giving the server up to four places to look from around the head, and the camera
+would move away to match. It is 1, so that nobody sees further, because on the machine where we measured it the server's
+tick took longer than its time with many large snakes (the numbers and the command are in
+[the known gaps](../../docs/known-gaps.md)). To try it, set the same number in `rules.hpp` and in `snake_logic.gd`.
 
 ## What is here
 
@@ -65,7 +85,8 @@ change, and let Godot read the project again (step 3).
   the repository, and a test of this repository (`tessera_snake_in_a_project`, with `-DTESSERA_TEST_SCHEMA_PROJECT=ON`) fails if it is
   not what the build makes.
 - `godot/`: the Godot project (`project.godot`, `main.tscn`). `main.gd` talks to the server, `snake_logic.gd` has the plain
-  functions (the movement rule for the prediction, the names, the leaderboard), and `world_view.gd`, `hud.gd`,
+  functions (the movement rule for the prediction, the names, the leaderboard, the size of a snake and of a piece of
+  food), and `world_view.gd`, `hud.gd`,
   `minimap.gd` and `menu.gd` draw. The functions for reconnecting come from the client of
   [`godot-client-demo`](../godot-client-demo/README.md), which is the place to start if you want a smaller example.
 - `tests/`: tests of the rules and of the server with simulated players, which use the small test framework in the `tests/`
@@ -102,7 +123,14 @@ registered by this project when you give `-DSNAKE_WITH_ENET=ON -DSNAKE_GODOT=<Go
 
 The server side was built and tested on Windows (Visual Studio 2022) and in a Linux container (gcc and clang). The two
 Godot tests passed on Windows with Godot 4.7.2 and the Debug extension, and in the container with a Godot 4.7.2 built from
-source (the first test with gcc and with clang, the second with gcc). A client without a window, the real server and a
+source (both tests, with gcc and with clang). A client without a window, the real server and a
 dozen bots were run together on Windows, and a window was looked at in screenshots of the arena, the leaderboard, the minimap and
 the name screen. The screen of the death was not seen in a window. One person has played it on Windows with the keyboard
 and the mouse, and it worked; the feel of the turns, the size of the world and the amount of food are still starting values to tune.
+
+The growth of the snakes and the food that stands out were tried in the tests (the rules, the server with simulated players, and
+the plain functions of the client), with `snake_measure`, and in a Godot window against the real server with a dozen bots, where
+screenshots showed the wide snakes, the pieces that stand out and the wider camera (the numbers of the rules were changed for
+that run, so that the snakes were large at once). The moment when a piece stops standing out was not seen in a window, and nobody
+has played with the growth yet: the sizes, the colors of the food, how the collisions with wide snakes feel, and the twenty seconds
+are starting values to tune.
