@@ -48,13 +48,39 @@ struct Rules {
     /// The world never keeps more than this many pieces of food: when there are more, the oldest go first. A
     /// world that does not want a limit sets it to UINT32_MAX (0 is a limit like any other, not "no limit").
     uint32_t food_cap = 8000;
+    /// A snake grows with its score: its head and its segments are this many times wider at
+    /// `radius_full_score` points and above than they are at 0 points. 1 for snakes that never change size.
+    float max_radius_scale = 4.0f;
+    /// The score at which a snake has its full size. The size grows with the square root of the score, so it
+    /// grows fastest at the start.
+    uint32_t radius_full_score = 1024;
+    /// How much further a snake of full size sees than a new one, as a multiple of the window of the camera.
+    /// 1 for snakes that all see the same.
+    float max_view_scale = 1.5f;
 
-    /// A head closer than this to a segment of another snake dies.
+    /// The distances without a score are those of a snake that has just been born (a score of 0), which is
+    /// the smallest a snake can be: they are what the checks of the rules and the longest safe step are made
+    /// with. A head closer than this to a segment of another snake dies.
     float KillDistance() const;
     /// Two heads closer than this to each other both die.
     float HeadOnDistance() const;
     /// A head this close to a piece of food, or closer, eats it.
     float EatDistance() const;
+    /// How many times wider than at birth a snake with this score is, from 1 to `max_radius_scale`.
+    float RadiusScale(uint32_t score) const;
+    /// Meters, for a snake with this score.
+    float HeadRadiusFor(uint32_t score) const;
+    float SegmentRadiusFor(uint32_t score) const;
+    /// A head with the score `head_score` closer than this to a segment of a snake with the score
+    /// `body_score` dies.
+    float KillDistanceFor(uint32_t head_score, uint32_t body_score) const;
+    /// Two heads with these scores closer than this to each other both die.
+    float HeadOnDistanceFor(uint32_t score_a, uint32_t score_b) const;
+    /// A head with this score this close to a piece of food, or closer, eats it.
+    float EatDistanceFor(uint32_t score) const;
+    /// How many times the window of the camera a snake with this score sees, from 1 to `max_view_scale`: it
+    /// follows the size of the snake.
+    float ViewScaleFor(uint32_t score) const;
     /// Segments of a body with this score, the head not counted: one to begin with, then one for every
     /// `points_per_segment` points, up to `max_segments`.
     uint32_t SegmentsFor(uint32_t score) const;

@@ -7,15 +7,51 @@
 namespace snake {
 
 float Rules::KillDistance() const {
-    return head_radius + segment_radius;
+    return KillDistanceFor(0, 0);
 }
 
 float Rules::HeadOnDistance() const {
-    return head_radius + head_radius;
+    return HeadOnDistanceFor(0, 0);
 }
 
 float Rules::EatDistance() const {
-    return head_radius + food_radius;
+    return EatDistanceFor(0);
+}
+
+float Rules::RadiusScale(uint32_t score) const {
+    // The square root of the share of the way to the full score: only a square root, which every platform
+    // gives the same (it is exact by the IEEE rules), and nothing that depends on the library of the system.
+    const uint32_t counted = std::min(score, radius_full_score);
+    const float share = static_cast<float>(counted) / static_cast<float>(radius_full_score);
+    return 1.0f + (max_radius_scale - 1.0f) * std::sqrt(share);
+}
+
+float Rules::HeadRadiusFor(uint32_t score) const {
+    return head_radius * RadiusScale(score);
+}
+
+float Rules::SegmentRadiusFor(uint32_t score) const {
+    return segment_radius * RadiusScale(score);
+}
+
+float Rules::KillDistanceFor(uint32_t head_score, uint32_t body_score) const {
+    return HeadRadiusFor(head_score) + SegmentRadiusFor(body_score);
+}
+
+float Rules::HeadOnDistanceFor(uint32_t score_a, uint32_t score_b) const {
+    return HeadRadiusFor(score_a) + HeadRadiusFor(score_b);
+}
+
+float Rules::EatDistanceFor(uint32_t score) const {
+    return HeadRadiusFor(score) + food_radius;
+}
+
+float Rules::ViewScaleFor(uint32_t score) const {
+    if (!(max_radius_scale > 1.0f)) {
+        return 1.0f; // nothing grows, so there is nothing to follow
+    }
+    const float grown = (RadiusScale(score) - 1.0f) / (max_radius_scale - 1.0f);
+    return 1.0f + (max_view_scale - 1.0f) * grown;
 }
 
 uint32_t Rules::SegmentsFor(uint32_t score) const {
@@ -62,6 +98,15 @@ std::string Rules::Validate() const {
     }
     if (!(food_radius > 0.0f)) {
         return "food_radius: must be above zero";
+    }
+    if (!(max_radius_scale >= 1.0f)) {
+        return "max_radius_scale: must be at least 1 (1 for snakes that never grow)";
+    }
+    if (radius_full_score == 0) {
+        return "radius_full_score: must be at least 1";
+    }
+    if (!(max_view_scale >= 1.0f)) {
+        return "max_view_scale: must be at least 1 (1 for snakes that all see the same)";
     }
     if (spacing >= 2.0f * KillDistance()) {
         return "spacing: must be less than twice the distance that kills, or a head could pass between two "

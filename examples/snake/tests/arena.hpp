@@ -22,10 +22,13 @@ namespace snake::test {
 
 using Position = std::array<double, 3>;
 
-/// Options for a test: no food lying around (the test puts its own), and a fixed seed.
+/// Options for a test: no food lying around (the test puts its own), snakes that do not grow, and a fixed
+/// seed.
 inline GameOptions QuietOptions() {
     GameOptions options;
     options.rules.food_target = 0;
+    options.rules.max_radius_scale = 1.0f;
+    options.rules.max_view_scale = 1.0f;
     options.seed = 1;
     return options;
 }

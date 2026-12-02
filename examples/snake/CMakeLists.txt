@@ -61,6 +61,7 @@ set(SNAKE_TEST_SUPPORT ${TESSERA_NET_DIR}/tests/test_main.cpp ${TESSERA_NET_DIR}
 
 add_executable(snake_rules_tests
                tests/test_rules_config.cpp
+               tests/test_rules_growth.cpp
                tests/test_rules_input.cpp
                tests/test_rules_name.cpp
                tests/test_rules_rng.cpp
