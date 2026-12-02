@@ -33,20 +33,49 @@ could offer instead. Nothing here is a bug; these are the places where a game ha
 12. **A snake that is born can be run into at once.** There is no time of protection (also the game).
 13. **The client sends one input for each frame that is due, so a client below 30 frames a second sends fewer inputs than the server has
     ticks.** The prediction counts a step for each input, so it falls behind and is corrected more. We have not measured it.
+14. **A snake that has grown sees further only if the game gives it more observers.** The range of what a player sees belongs to the
+    type of the entity, not to the observer, so a bigger window cannot be asked of one observer. The example gives a snake of full
+    size up to four observers around its head, and the engine sends what any of them sees. It works (the tests check that
+    everything in the window is within reach of one of them), and it costs more on the server and on the wire: see the table
+    below. A range for each observer would be one number instead of four places.
+15. **A segment knows its owner and nothing else, so its size comes from the owner.** The client works the radius of a segment out from
+    the score on the blip of its owner, which every client has, with the same function as the server (see 7: it cannot ask the type
+    of an entity either). A property for the radius on each segment would have been simpler for the client; we tried one on a
+    copy of the example, and kept the derived size, which sends nothing more.
+16. **The food of a dead snake says whose it was with a number.** There is no kind of property that refers to another entity or to a
+    player, so the piece has an integer of 17 bits, the number of the snake plus one, and 0 means nobody. It is sent when the piece
+    is made and again when the mark goes away.
 
 ## What it costs
 
 `snake_measure` plays the game with bots that read the world, over a simulated network with no loss, and says how long a tick
 takes and how much is sent. The numbers are bytes of message sent to each player per second, and how long `ServerHost::Step` takes, from
-900 ticks after 90 of warmup, on one Windows machine (MSVC, Release) that was also doing other work. The bytes are the same on every
-run; the times change by 10 percent or more.
+900 ticks after 90 of warmup, on one Windows machine (MSVC, Release) that was also doing other work: the median of three runs. The bytes are the same
+on every run of one program; the times change by 10 percent or more. The snakes grow here (the rules as they are in `rules.hpp`), and every
+snake sees the same window.
 
 | Players, starting score | Command | Sent to each player | `Step`, 99th percentile | Heads, segments, food at the end |
 |---|---|---|---|---|
-| 32, 60 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=60` | 29.2 kbps | 1.7 ms | 31, 732, 4,012 |
-| 128, 60 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=60` | 65.1 kbps | 14.7 ms | 116, 2,738, 5,474 |
-| 128, 150 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=150` | 147.8 kbps | 30.6 ms | 107, 6,548, 7,997 |
+| 32, 60 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=60` | 42.2 kbps | 2.0 ms | 31, 759, 4,023 |
+| 128, 60 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=60` | 94.1 kbps | 15.2 ms | 120, 2,961, 5,430 |
+| 128, 150 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=150` | 220.8 kbps | 31.0 ms | 110, 7,497, 7,991 |
+| 32, 1024 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=1024` | 234.7 kbps | 9.1 ms | 22, 2,816, 7,994 |
 
-A tick is 33.3 ms at 30 ticks a second, so the last row leaves little room. In a world 80 m across with 128 players
-(`--half-size=40 --score=30`), crowded on purpose, the slowest ticks take longer than their time; the game would have to make the
-world larger or the crowd smaller, and nothing in this repository changes that.
+A tick is 33.3 ms at 30 ticks a second, so the third row leaves little room. In a world 80 m across with 128 players
+(`--half-size=40 --score=30`), crowded on purpose, the snakes grow so wide that almost all of them die, and the game would have to make the
+world larger or the crowd smaller; nothing in this repository changes that.
+
+A snake that sees further costs more. The same runs with `--max-view-scale=1.25` or `--max-view-scale=1.5` added to the command (the number is
+in `rules.hpp`, and 1 means that nobody sees further):
+
+| Players, starting score | `--max-view-scale` | Sent to each player | `Step`, 99th percentile |
+|---|---|---|---|
+| 128, 60 | 1.25 | 111.4 kbps | 17.7 ms |
+| 128, 60 | 1.5 | 112.9 kbps | 21.9 ms |
+| 128, 150 | 1.25 | 242.3 kbps | 42.0 ms |
+| 128, 150 | 1.5 | 247.8 kbps | 51.2 ms |
+| 32, 1024 | 1.5 | 279.4 kbps | 18.8 ms |
+
+With 128 players of 150 points the tick takes longer than its time, so the game does not widen the view. The cost comes from the
+extra observers more than from the size of the window: `--max-view-scale=1.05` and `--max-view-scale=1.1`, which already need
+more than one observer, cost almost as much as 1.25 (241 kbps and 37 to 38 ms in that row).
