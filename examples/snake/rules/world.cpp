@@ -284,6 +284,39 @@ void World::TrimFood() {
     foods_.erase(foods_.begin(), foods_.begin() + static_cast<std::ptrdiff_t>(excess));
 }
 
+// Segment i is the point of the trail that is (i + 1) * spacing meters behind the head, measured along the
+// path. The part of the trail beyond what the longest body needs is dropped. A body that follows the segment
+// before it instead (and stays where it is when that one is close) piles up when the snake coils tightly, and
+// the pile never moves again.
+void World::LayBodyAlongTrail(Snake& snake) const {
+    const float reach = static_cast<float>(rules_.max_segments + 1) * rules_.spacing;
+    float walked = 0.0f;
+    std::size_t next = 0;
+    std::size_t keep = snake.trail.size();
+    for (std::size_t v = 1; v < snake.trail.size(); ++v) {
+        const Vec2 from = snake.trail[v - 1];
+        const Vec2 to = snake.trail[v];
+        const float length = std::hypot(to.x - from.x, to.z - from.z);
+        while (next < snake.body.size() && walked + length >= static_cast<float>(next + 1) * rules_.spacing) {
+            const float along = static_cast<float>(next + 1) * rules_.spacing - walked;
+            const float t = length > 0.0f ? along / length : 0.0f;
+            snake.body[next] = Vec2{from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t};
+            ++next;
+        }
+        walked += length;
+        if (walked >= reach && next >= snake.body.size()) {
+            keep = v + 1;
+            break;
+        }
+    }
+    snake.trail.resize(keep);
+    // A trail that is too short for the body (it cannot happen with the length given at birth) puts the rest
+    // at its end.
+    for (; next < snake.body.size(); ++next) {
+        snake.body[next] = snake.trail.back();
+    }
+}
+
 void World::MoveSnakes(double dt_seconds) {
     const float step = static_cast<float>(static_cast<double>(rules_.speed) * dt_seconds);
     const float turn = static_cast<float>(static_cast<double>(rules_.turn_rate) * dt_seconds);
@@ -296,20 +329,9 @@ void World::MoveSnakes(double dt_seconds) {
         // 4. The head walks.
         snake.head.x += std::cos(snake.heading) * step;
         snake.head.z += std::sin(snake.heading) * step;
-        // 5. Each segment follows the one before it, from the neck to the tail. One that is further than the
-        // spacing moves along the line to it until it is exactly at the spacing; one that is closer stays.
-        Vec2 ahead = snake.head;
-        for (Vec2& segment : snake.body) {
-            const float dx = segment.x - ahead.x;
-            const float dz = segment.z - ahead.z;
-            const float distance = std::sqrt(dx * dx + dz * dz);
-            if (distance > rules_.spacing) {
-                const float scale = rules_.spacing / distance;
-                segment.x = ahead.x + dx * scale;
-                segment.z = ahead.z + dz * scale;
-            }
-            ahead = segment;
-        }
+        // 5. The body is laid along the path of the head, one segment each `spacing` meters of that path.
+        snake.trail.push_front(snake.head);
+        LayBodyAlongTrail(snake);
     }
 }
 
@@ -327,6 +349,10 @@ Snake World::MakeSnake(PlayerId player, Vec2 head, float heading, uint32_t score
         const float behind = static_cast<float>(i) * rules_.spacing;
         snake.body.push_back(Vec2{head.x - cosine * behind, head.z - sine * behind});
     }
+    // The trail starts as a straight line behind the head, as long as the longest body needs.
+    const float reach = static_cast<float>(rules_.max_segments + 1) * rules_.spacing;
+    snake.trail.push_back(head);
+    snake.trail.push_back(Vec2{head.x - cosine * reach, head.z - sine * reach});
     return snake;
 }
 

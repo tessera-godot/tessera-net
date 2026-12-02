@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <span>
 #include <utility>
@@ -29,6 +30,9 @@ struct Snake {
     float heading = 0.0f; ///< Radians, from -pi to pi. Zero looks along +x; it grows from +x towards +z.
     uint32_t score = 0;
     std::vector<Vec2> body;
+    /// Where the head has been, newest first (the first point is the head). The body is laid along this path,
+    /// one segment each `spacing` meters, so that a snake that coils keeps every segment moving.
+    std::deque<Vec2> trail;
     Turn turn = Turn::Straight;
     uint32_t idle_ticks = 0; ///< Ticks since the last `SetTurn`.
 };
@@ -135,6 +139,7 @@ private:
     void Spawn(PlayerId player);
     Snake MakeSnake(PlayerId player, Vec2 head, float heading, uint32_t score) const;
     void MoveSnakes(double dt_seconds);
+    void LayBodyAlongTrail(Snake& snake) const;
     std::vector<std::pair<PlayerId, DeathCause>> FindCollisions() const;
     void EatFood(const std::vector<std::pair<PlayerId, DeathCause>>& dying);
     void KillSnake(PlayerId player, DeathCause cause);
