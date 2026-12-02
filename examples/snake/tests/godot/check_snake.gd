@@ -23,7 +23,9 @@ func _initialize() -> void:
 	_check_name_file()
 	_check_reconnection()
 	_check_scene()
+	_check_scores_in_main()
 	await _check_screens()
+	await _check_arena_drawing()
 	if failures > 0:
 		print("SNAKE CHECK FAIL: %d" % failures)
 		quit(1)
@@ -231,14 +233,25 @@ func _check_scene() -> void:
 		main.free()
 
 
+func _check_scores_in_main() -> void:
+	# How wide a snake is drawn comes from its score: your own from your head, the others from their blips, nothing from a
+	# snake that is not known. main.gd is not in the tree here, so nothing connects.
+	var main := (load("res://main.tscn") as PackedScene).instantiate()
+	main.own_owner = 7
+	main.last_score = 60
+	main.blip_scores = {3: 1024, 9: 12}
+	_check("a snake is as wide as its own score: yours from your head, the others from their blips, none from nothing", main.score_of(7) == 60 and main.score_of(3) == 1024 and main.score_of(9) == 12 and main.score_of(4) == 0, "%s %s %s %s" % [main.score_of(7), main.score_of(3), main.score_of(9), main.score_of(4)])
+	main.free()
+
+
 # A stand-in for main.gd with what the screens read from it.
-func _fake_main(own_owner: int, entries: Array) -> Node:
+func _fake_main(own_owner: int, entries: Array, score := 42, head := -1) -> Node:
 	var script := GDScript.new()
 	script.source_code = """extends Node
 var state := 2
-var last_score := 42
+var last_score := %d
 var own_owner := %d
-var own_head := -1
+var own_head := %d
 var last_position := Vector2.ZERO
 var player_name_text := 'Ana'
 var connection_line := ''
@@ -250,7 +263,7 @@ func view_rect() -> Rect2:
 	return Rect2(-23, -13, 46, 26)
 func stats_text() -> String:
 	return ''
-""" % own_owner
+""" % [score, own_owner, head]
 	script.reload()
 	var node := Node.new()
 	node.set_script(script)
@@ -297,3 +310,60 @@ func _check_screens() -> void:
 	_check("the name screen refuses a bad name and gives a good one once", refused and accepted and submitted == ["Ana"], "%s %s %s" % [refused, accepted, submitted])
 	for node in [hud, minimap, menu, fake, five]:
 		node.free()
+
+
+# The arena is drawn with the radius that the score of each snake gives, and a piece that a dead snake left stands out.
+func _check_arena_drawing() -> void:
+	# The label of your name floats higher over a wider head: in a window with no camera a meter is a pixel.
+	var hud := CanvasLayer.new()
+	hud.set_script(load("res://hud.gd"))
+	root.add_child(hud)
+	await process_frame
+	var thin := _fake_main(7, [], 0, 1)
+	hud.update_from(thin)
+	await process_frame
+	var y_thin: float = hud.balloon.position.y
+	var wide := _fake_main(7, [], 1024, 1)
+	hud.update_from(wide)
+	await process_frame
+	var y_wide: float = hud.balloon.position.y
+	var rise := SnakeLogic.balloon_height(SnakeLogic.radius_scale(1024)) - SnakeLogic.balloon_height(1.0)
+	_check("the hud puts the label of your name higher over a wider head", hud.balloon.visible and _near(y_thin - y_wide, rise, 0.5), "%s against %s, expected %s higher" % [y_thin, y_wide, rise])
+	for node in [hud, thin, wide]:
+		node.free()
+	# The collection of what is drawn, with a stand-in for main.gd that knows a few entities.
+	var script := GDScript.new()
+	script.source_code = """extends Node
+var entities := {}
+var props := {}
+var scores := {}
+var blips := {}
+var own_owner := 7
+var own_head := -1
+var client := self
+func get_property(id: int, property: String) -> Variant:
+	return props.get(id, {}).get(property, null)
+func score_of(owner_id: int) -> int:
+	return scores.get(owner_id, 0)
+func shown_position(id: int) -> Variant:
+	return props[id]["position"]
+func shown_heading(_id: int) -> Variant:
+	return 0.0
+func view_rect() -> Rect2:
+	return Rect2(-50, -50, 100, 100)
+"""
+	script.reload()
+	var fake := Node.new()
+	fake.set_script(script)
+	fake.scores = {3: 1024, 4: 0}
+	fake.entities = {1: {"kind": SnakeLogic.KIND_SEGMENT, "owner": 3}, 2: {"kind": SnakeLogic.KIND_SEGMENT, "owner": 4}, 3: {"kind": SnakeLogic.KIND_HEAD, "owner": 3}, 5: {"kind": SnakeLogic.KIND_FOOD, "owner": -1}, 6: {"kind": SnakeLogic.KIND_FOOD, "owner": -1}}
+	fake.props = {1: {"position": Vector2(0, 0)}, 2: {"position": Vector2(5, 0)}, 3: {"position": Vector2(10, 0)}, 5: {"position": Vector2(0, 5), "value": 1, "dropped_by": 3}, 6: {"position": Vector2(0, 8), "value": 1, "dropped_by": 0}}
+	var view := Node2D.new()
+	view.set_script(load("res://world_view.gd"))
+	view.main = fake
+	view._collect()
+	var radii_ok: bool = view.segment_radii.size() == 2 and _near(view.segment_radii[0], 2.0) and _near(view.segment_radii[1], 0.5) and view.head_radii.size() == 1 and _near(view.head_radii[0], 2.6)
+	var food_ok: bool = view.food_colors.size() == 2 and view.food_colors[0] == SnakeLogic.owner_color(2) and view.food_radii[0] > view.food_radii[1] and view.food_glow_alphas[0] > view.food_glow_alphas[1] and view.food_colors[1] == SnakeLogic.owner_color(6 % 5)
+	_check("the arena draws a snake as wide as its score, and a piece that a dead snake left in the color of that snake", radii_ok and food_ok, "%s %s %s %s" % [view.segment_radii, view.head_radii, view.food_radii, view.food_colors])
+	view.free()
+	fake.free()
