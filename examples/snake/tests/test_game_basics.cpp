@@ -55,7 +55,7 @@ TESSERA_TEST(schema_matches_the_rules_limits) {
 }
 
 TESSERA_TEST(schema_hash_is_the_one_written_down) {
-    static_assert(schema::kSchemaHash == 0x6b32b98792445c86ull);
+    static_assert(schema::kSchemaHash == 0x5142b36e47b0d438ull);
     Game game;
     TESSERA_CHECK(game.DescribeWorld().schema->Hash() == schema::kSchemaHash);
 }
