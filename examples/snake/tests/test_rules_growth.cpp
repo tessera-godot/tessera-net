@@ -54,7 +54,8 @@ TESSERA_TEST(radius_follows_the_square_root) {
 }
 
 TESSERA_TEST(view_scale_follows_the_radius_up_to_its_maximum) {
-    const Rules rules;
+    Rules rules;
+    rules.max_view_scale = 1.5f; // the rules of the game start at 1: nobody sees further
     TESSERA_CHECK(rules.ViewScaleFor(0) == 1.0f);
     TESSERA_CHECK(Near(rules.ViewScaleFor(rules.radius_full_score), rules.max_view_scale));
     TESSERA_CHECK(Near(rules.ViewScaleFor(65535), rules.max_view_scale));
@@ -68,9 +69,9 @@ TESSERA_TEST(view_scale_follows_the_radius_up_to_its_maximum) {
     const uint32_t halfway = 256;
     const float share = (rules.RadiusScale(halfway) - 1.0f) / (rules.max_radius_scale - 1.0f);
     TESSERA_CHECK(Near(rules.ViewScaleFor(halfway), 1.0f + (rules.max_view_scale - 1.0f) * share));
-    // A game that wants every snake to see the same says so with a maximum of one.
+    // A game where every snake sees the same (the rules start like that) says so with a maximum of one.
     Rules same;
-    same.max_view_scale = 1.0f;
+    TESSERA_CHECK(same.max_view_scale == 1.0f);
     for (const uint32_t score : {0u, 60u, 1024u, 65535u}) {
         TESSERA_CHECK(same.ViewScaleFor(score) == 1.0f);
     }

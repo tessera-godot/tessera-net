@@ -56,9 +56,11 @@ struct Rules {
     /// The score at which a snake has its full size. The size grows with the square root of the score, so it
     /// grows fastest at the start.
     uint32_t radius_full_score = 1024;
-    /// How much further a snake of full size sees than a new one, as a multiple of the window of the camera.
-    /// 1 for snakes that all see the same.
-    float max_view_scale = 1.5f;
+    /// How much further a snake of full size sees than a new one, as a multiple of the window of the
+    /// camera: 1.5 shows a snake 69 m by 39 m. 1 for snakes that all see the same, which is what the game
+    /// does to begin with, because seeing further makes the server do more work and send more (see
+    /// docs/known-gaps.md).
+    float max_view_scale = 1.0f;
 
     /// The distances without a score are those of a snake that has just been born (a score of 0), which is
     /// the smallest a snake can be: they are what the checks of the rules and the longest safe step are made
