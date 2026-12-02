@@ -6,7 +6,8 @@
 //   snake_measure --players=128 --ticks=900 --warmup=90 --score=60
 //
 // Settings (all `--key=value`): players, ticks, warmup, score (the score each snake starts with), half-size
-// (meters), food (pieces lying around; by default in proportion to the area), rate-kbps (0 for no limit on
+// (meters), food (pieces lying around; by default in proportion to the area), food-cap (the most pieces the
+// world keeps; by default twice the food), rate-kbps (0 for no limit on
 // what a player is sent), kill-all-at (a tick, counted from the end of the warmup, at which every snake is
 // killed from outside the step) or border-kill-at (the same tick, but every head is put beyond the border, so
 // that the step itself kills them all: the collisions, the eating and the deaths are in the time of the step)
@@ -39,7 +40,8 @@ struct Settings {
     uint32_t warmup = 90;
     uint32_t score = 60;
     float half_size = 200.0f;
-    int64_t food = -1; // -1: in proportion to the area
+    int64_t food = -1;     // -1: in proportion to the area
+    int64_t food_cap = -1; // -1: twice the food
     uint32_t rate_kbps = 256;
     bool rate_given = false;
     int64_t kill_all_at = -1;    // -1: never
@@ -80,6 +82,8 @@ bool ParseSettings(int argc, char** argv, Settings* settings) {
             settings->half_size = static_cast<float>(value);
         } else if (key == "food") {
             settings->food = static_cast<int64_t>(value);
+        } else if (key == "food-cap") {
+            settings->food_cap = static_cast<int64_t>(value);
         } else if (key == "rate-kbps") {
             settings->rate_kbps = static_cast<uint32_t>(value);
             settings->rate_given = true;
@@ -113,6 +117,8 @@ snake::GameOptions OptionsFor(const Settings& settings) {
     rules.food_target = settings.food >= 0
                             ? static_cast<uint32_t>(settings.food)
                             : std::max<uint32_t>(100, static_cast<uint32_t>(4000.0 * area / 160000.0));
+    rules.food_cap =
+        settings.food_cap >= 0 ? static_cast<uint32_t>(settings.food_cap) : 2 * rules.food_target;
     if (settings.rate_given) {
         options.rate_kbps = settings.rate_kbps;
         options.peak_kbps = settings.rate_kbps == 0 ? 0 : settings.rate_kbps * 2;
@@ -250,9 +256,9 @@ void MeasureRules(const Settings& settings) {
     }
     std::printf("rules only (World::Step, %u snakes):\n", settings.players);
     steps.Print("World::Step");
-    std::printf("  deaths %llu, pieces of food left by deaths %llu, food now %zu\n",
+    std::printf("  deaths %llu, pieces of food left by deaths %llu, food now %zu, decayed %llu points\n",
                 static_cast<unsigned long long>(deaths), static_cast<unsigned long long>(pieces),
-                world.Foods().size());
+                world.Foods().size(), static_cast<unsigned long long>(world.PointsDecayed()));
     if (kill_step_ms >= 0.0) {
         std::printf("  the step with every snake killed: %.3f ms\n", kill_step_ms);
     }
@@ -353,6 +359,8 @@ void MeasureServer(const Settings& settings) {
     std::printf("  entities: %zu heads, %zu segments, %zu pieces of food; match the world: %s\n",
                 arena.game.HeadEntityCount(), arena.game.SegmentEntityCount(), arena.game.FoodEntityCount(),
                 arena.game.EntitiesMatchWorld() ? "yes" : "NO");
+    std::printf("  points of food that went over the limit: %llu\n",
+                static_cast<unsigned long long>(arena.GetWorld().PointsDecayed()));
     std::printf("  protocol errors %llu\n",
                 static_cast<unsigned long long>(arena.host->Replication().Stats().protocol_errors));
     if (kill_measured) {

@@ -198,11 +198,13 @@ jobs:
       - name: Build
         run: cmake --build --preset linux-extension-${{ matrix.config }}
 
-      # Without this, a wrong path would drop the Godot test without a word.
+      # Without this, a wrong path would drop the Godot tests without a word. The test of the snake client runs here and
+      # in no other job: the Windows job of the extension has no Godot.
       - name: Check that the Godot test is registered
         if: matrix.config == 'debug'
         run: |
           ctest --preset linux-extension-debug -N -R '^tessera_extension_godot$' | grep -q 'Total Tests: 1'
+          ctest --preset linux-extension-debug -N -R '^tessera_snake_godot$' | grep -q 'Total Tests: 1'
 
       - name: Test
         run: ctest --preset linux-extension-${{ matrix.config }}

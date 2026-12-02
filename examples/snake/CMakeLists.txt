@@ -62,11 +62,13 @@ set(SNAKE_TEST_SUPPORT ${TESSERA_NET_DIR}/tests/test_main.cpp ${TESSERA_NET_DIR}
 add_executable(snake_rules_tests
                tests/test_rules_config.cpp
                tests/test_rules_input.cpp
+               tests/test_rules_name.cpp
                tests/test_rules_rng.cpp
                tests/test_world_collisions.cpp
                tests/test_world_death.cpp
                tests/test_world_eating.cpp
                tests/test_world_food.cpp
+               tests/test_world_food_cap.cpp
                tests/test_world_players.cpp
                tests/test_world_scale.cpp
                ${SNAKE_TEST_SUPPORT})
@@ -85,6 +87,7 @@ snake_warnings(snake_game)
 # The server tests: the game on a simulated network, with simulated players.
 add_executable(snake_server_tests
                tests/test_game_basics.cpp
+               tests/test_game_blips.cpp
                tests/test_game_cycles.cpp
                ${SNAKE_TEST_SUPPORT})
 target_include_directories(snake_server_tests PRIVATE ${TESSERA_NET_DIR}/tests)
@@ -108,4 +111,27 @@ if(SNAKE_WITH_ENET)
     add_executable(snake_terminal client/terminal.cpp)
     target_link_libraries(snake_terminal PRIVATE snake_rules snake_schema tessera_net_enet)
     snake_warnings(snake_terminal)
+
+    # A test that plays the game: the Godot client in a headless Godot, against snake_server. It needs a Godot that
+    # can run without a window and the folder where this repository's extension was built (its library and its
+    # .gdextension file), so it is registered only when both are given.
+    set(SNAKE_GODOT "" CACHE FILEPATH "A Godot executable: with SNAKE_EXTENSION_BUILD, registers a test that plays the client against the server")
+    set(SNAKE_EXTENSION_BUILD "" CACHE PATH "The extension folder of a build of this repository, for example build/windows-msvc-extension-debug/extension")
+    if(SNAKE_GODOT AND SNAKE_EXTENSION_BUILD)
+        file(GLOB SNAKE_EXTENSION_LIBRARIES "${SNAKE_EXTENSION_BUILD}/lib/libtessera_net.*.dll"
+                  "${SNAKE_EXTENSION_BUILD}/lib/libtessera_net.*.so")
+        if(EXISTS "${SNAKE_GODOT}" AND EXISTS "${SNAKE_EXTENSION_BUILD}/tessera_net.gdextension" AND SNAKE_EXTENSION_LIBRARIES)
+            list(GET SNAKE_EXTENSION_LIBRARIES 0 SNAKE_EXTENSION_LIBRARY)
+            find_package(Python3 REQUIRED COMPONENTS Interpreter)
+            add_test(NAME snake_godot_play
+                     COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_LIST_DIR}/tests/godot/run_snake_godot.py play
+                             "${SNAKE_GODOT}" ${CMAKE_CURRENT_LIST_DIR}/godot
+                             "${SNAKE_EXTENSION_BUILD}/tessera_net.gdextension" "${SNAKE_EXTENSION_LIBRARY}"
+                             $<TARGET_FILE:snake_server> "${CMAKE_BINARY_DIR}/snake_godot_play")
+            set_tests_properties(snake_godot_play PROPERTIES TIMEOUT 240
+                                 ENVIRONMENT "TESSERA_EXTENSION_TESTS=${TESSERA_NET_DIR}/extension/tests")
+        else()
+            message(STATUS "SNAKE_GODOT and SNAKE_EXTENSION_BUILD are set, but the executable, the library or the .gdextension file is missing: the test that plays the client is not registered")
+        endif()
+    endif()
 endif()

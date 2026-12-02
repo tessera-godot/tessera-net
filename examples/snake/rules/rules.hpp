@@ -45,6 +45,9 @@ struct Rules {
     uint32_t food_spawn_per_tick = 16; ///< ...and makes at most this many new pieces each tick.
     uint32_t food_value = 1;           ///< Points of a piece made by the world.
     uint32_t max_food_per_death = 32;  ///< A dead snake leaves at most this many pieces.
+    /// The world never keeps more than this many pieces of food: when there are more, the oldest go first. A
+    /// world that does not want a limit sets it to UINT32_MAX (0 is a limit like any other, not "no limit").
+    uint32_t food_cap = 8000;
 
     /// A head closer than this to a segment of another snake dies.
     float KillDistance() const;

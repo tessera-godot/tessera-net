@@ -22,6 +22,7 @@ bool Near(float a, float b, float tolerance = 1e-6f) {
 TESSERA_TEST(rules_defaults_are_valid) {
     const Rules rules;
     TESSERA_CHECK(rules.Validate().empty());
+    TESSERA_CHECK(rules.food_cap == 8000 && rules.food_cap >= rules.food_target);
 }
 
 TESSERA_TEST(rules_validate_names_the_field) {

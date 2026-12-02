@@ -4,7 +4,7 @@ extends RefCounted
 
 ## The fingerprint of the whole schema file: the number TesseraSchema.get_hash() gives for the schema that
 ## create() makes. It is a signed 64-bit integer, so it can be negative.
-const HASH: int = 5063445773858603743
+const HASH: int = 7724440302819499142
 
 # The head of a snake, which the player steers.
 const TYPE_HEAD := 1
@@ -12,6 +12,8 @@ const TYPE_HEAD := 1
 const TYPE_SEGMENT := 2
 # Something to eat, worth some points.
 const TYPE_FOOD := 3
+# A coarse dot for the minimap and the scoreboard, one for each snake. Everybody sees every blip.
+const TYPE_BLIP := 4
 
 
 ## Describes every type of the file in a new TesseraSchema. A type that TesseraSchema refuses is reported
@@ -31,6 +33,12 @@ static func create() -> TesseraSchema:
 	_add_type(schema, TYPE_FOOD, "food", [
 		{"name": "position", "kind": "position", "step": 0.05, "range": 256.0},
 		{"name": "value", "kind": "integer", "min": 1, "max": 4095, "signed": false},  # Points.
+	])
+	_add_type(schema, TYPE_BLIP, "blip", [
+		{"name": "position", "kind": "position", "step": 4.0, "range": 256.0},  # In meters, rounded to 4 m.
+		{"name": "owner", "kind": "integer", "min": 0, "max": 65535, "signed": false},
+		{"name": "score", "kind": "integer", "min": 0, "max": 65535, "signed": false},
+		{"name": "name", "kind": "integer", "min": 0, "max": 1152921504606846975, "signed": false},  # Up to 10 characters, 6 bits each; 0 means no name.
 	])
 	return schema
 

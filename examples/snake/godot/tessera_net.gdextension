@@ -1,0 +1,13 @@
+; The Tessera Net extension, as built by the presets of this repository (see the readme of this example). If you
+; copy this example into a project of your own, point these paths at the libraries you built.
+[configuration]
+
+entry_symbol = "tessera_net_init"
+compatibility_minimum = "4.5"
+
+[libraries]
+
+windows.debug.x86_64 = "../../../build/windows-msvc-extension-debug/extension/lib/libtessera_net.windows.template_debug.x86_64.dll"
+windows.release.x86_64 = "../../../build/windows-msvc-extension-release/extension/lib/libtessera_net.windows.template_release.x86_64.dll"
+linux.debug.x86_64 = "../../../build/linux-extension-debug/extension/lib/libtessera_net.linux.template_debug.x86_64.so"
+linux.release.x86_64 = "../../../build/linux-extension-release/extension/lib/libtessera_net.linux.template_release.x86_64.so"

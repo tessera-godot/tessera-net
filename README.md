@@ -13,11 +13,11 @@ Godot's built-in multiplayer sends every visible node to every client, and that 
 
 > **It is alpha, and I'd rather be clear about where it stands.**
 >
-> What works today: a C++ core, the server as a library with a small example program, replication over real sockets (ENet), and a first Godot client (a GDExtension plus a demo project). The entities can be described once in a JSON file, and a CMake function makes the server's C++ and the client's GDScript from it. The client has been loaded into Godot 4.7.2 and run end to end on Windows and, in a container, on Linux. CI builds and tests all of it on Ubuntu and Windows.
+> What works today: a C++ core, the server as a library with a small example program, replication over real sockets (ENet), and a first Godot client (a GDExtension plus a demo project). The entities can be described once in a JSON file, and a CMake function makes the server's C++ and the client's GDScript from it. The client has been loaded into Godot 4.7.2 and run end to end on Windows and, in a container, on Linux. A second example is a multiplayer snake game with a server, its rules and a Godot client ([`examples/snake`](examples/snake/README.md)). CI builds and tests all of it on Ubuntu and Windows.
 >
 > What doesn't exist yet: the editor plugin, compensation of lag on the server, and anything you should run in production. Follow the [roadmap](docs/roadmap.md) for progress.
 
-**Want to see it move?** Build the extension and run the demo: [`examples/godot-client-demo`](examples/godot-client-demo/README.md).
+**Want to see it move?** Build the extension and run the demo: [`examples/godot-client-demo`](examples/godot-client-demo/README.md). For a whole game with a server and a client, see the snake example, and [the gaps we found while writing it](docs/known-gaps.md).
 
 **The numbers, with their caveats.** On one machine, over localhost, with 8 bot clients and every entity moving at 20 Hz, the server used 4.9 to 7.0 times less CPU than Godot's built-in replication, and sent 2.6 to 5.0 times fewer bytes to each client (500 to 10,000 entities). Part of that gap comes from design choices, like positions quantized to 1 cm, and not only from efficiency. The [comparison](docs/benchmarks.md#8-tessera-net-and-godots-built-in-replication-same-scenario) has the table and the limits.
 

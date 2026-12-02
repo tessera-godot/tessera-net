@@ -15,6 +15,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace snake::test {
@@ -113,6 +114,40 @@ public:
         return total;
     }
 
+    /// The id of the blip of the player `owner` as `client` sees it (null if it does not see one).
+    tessera::net::EntityId BlipOf(const tessera::net::ClientReplica& client, uint32_t owner) const {
+        const tessera::net::TypeSchema* type = schema->Find(schema::kBlipType);
+        tessera::net::EntityId found = tessera::net::EntityId::Null();
+        client.ForEachEntity([&](tessera::net::EntityId id, const uint32_t* words) {
+            if (id.type() == schema::kBlipType &&
+                tessera::net::IntegerValue(type->properties[1], words + type->properties[1].word_offset) ==
+                    owner) {
+                found = id;
+            }
+        });
+        return found;
+    }
+
+    /// A property of a blip, as the integer the client reads (-1 when the client does not have the blip).
+    int64_t BlipInteger(const tessera::net::ClientReplica& client, tessera::net::EntityId blip,
+                        std::size_t property) const {
+        const tessera::net::TypeSchema* type = schema->Find(schema::kBlipType);
+        const uint32_t* words = client.WordsOf(blip);
+        return words == nullptr ? -1
+                                : tessera::net::IntegerValue(type->properties[property],
+                                                             words + type->properties[property].word_offset);
+    }
+
+    int64_t BlipScoreOf(const tessera::net::ClientReplica& client, tessera::net::EntityId blip) const {
+        return BlipInteger(client, blip, 2);
+    }
+
+    /// The name a blip carries, as the number the rules pack it in (-1 when the client does not have the
+    /// blip).
+    int64_t BlipNameOf(const tessera::net::ClientReplica& client, tessera::net::EntityId blip) const {
+        return BlipInteger(client, blip, 3);
+    }
+
     Position PositionOf(const tessera::net::ClientReplica& client, tessera::net::EntityId id) const {
         const tessera::net::TypeSchema* type = schema->Find(id.type());
         const uint32_t* words = client.WordsOf(id);
@@ -165,6 +200,13 @@ public:
     static void Steer(tessera::net::ClientReplica& client, Turn turn) {
         const uint8_t byte = InputFromTurn(turn);
         client.SendInput(std::span<const uint8_t>(&byte, 1));
+    }
+
+    /// Sends the turn and then a name, the way the client of the game does.
+    static void SteerAndName(tessera::net::ClientReplica& client, Turn turn, std::string_view name) {
+        std::vector<uint8_t> bytes{InputFromTurn(turn), kInputKindName};
+        bytes.insert(bytes.end(), name.begin(), name.end());
+        client.SendInput(bytes);
     }
 
     tessera::net::SimulatedNetwork network;

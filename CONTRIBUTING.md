@@ -122,6 +122,11 @@ command. The CI workflow runs it in the Linux Debug jobs, with the official Godo
 sum in `.github/workflows/ci.yml`). A warning that the extension prints on purpose (a prediction rule that fails turns
 the prediction off with one) is counted by that test: the run fails if the warnings are not the expected ones.
 
+The same option registers `tessera_snake_godot`, which runs the Godot project of the snake example in a headless Godot. The example
+has a second test of its own, `snake_godot_play`, that plays the client against the real server; it is registered by the
+example when you configure it with `-DSNAKE_WITH_ENET=ON -DSNAKE_GODOT=<Godot executable> -DSNAKE_EXTENSION_BUILD=<the extension folder of
+a build of this repository>`, and the CI does not run it.
+
 ### Running with sanitizers
 
 On Linux, with GCC or Clang and their sanitizer runtime installed, this builds the core, the server, ENet and the

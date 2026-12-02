@@ -1,0 +1,31 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="Script" path="res://world_view.gd" id="2"]
+[ext_resource type="Script" path="res://hud.gd" id="3"]
+[ext_resource type="Script" path="res://minimap.gd" id="4"]
+[ext_resource type="Script" path="res://menu.gd" id="5"]
+
+[sub_resource type="CanvasItemMaterial" id="1"]
+blend_mode = 1
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Camera" type="Camera2D" parent="."]
+
+[node name="World" type="Node2D" parent="."]
+script = ExtResource("2")
+
+[node name="Glow" type="Node2D" parent="World"]
+material = SubResource("1")
+
+[node name="Hud" type="CanvasLayer" parent="."]
+script = ExtResource("3")
+
+[node name="Minimap" type="Control" parent="Hud"]
+script = ExtResource("4")
+
+[node name="Menu" type="CanvasLayer" parent="."]
+layer = 2
+script = ExtResource("5")

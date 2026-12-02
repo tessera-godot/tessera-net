@@ -3,11 +3,13 @@
 // value means something and none is an error.
 #pragma once
 
+#include "rules/name.hpp"
 #include "rules/rules.hpp"
 
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 
 namespace snake {
 
@@ -26,6 +28,24 @@ inline std::optional<Turn> TurnFromInput(std::span<const uint8_t> bytes) {
         return Turn::Left;
     }
     return value > 0 ? Turn::Right : Turn::Straight;
+}
+
+/// The second byte of an input says what the rest of it is. The first byte is always the turn, so an input of
+/// one byte is still a whole input.
+inline constexpr uint8_t kInputKindName = 1;
+
+/// The name an input carries: the turn, then `kInputKindName`, then one to ten characters. Nothing is
+/// returned for an input without a name, and for a name that is wrong (the bytes come from the network: the
+/// caller ignores it, and nothing else about the input changes).
+inline std::optional<uint64_t> NameFromInput(std::span<const uint8_t> bytes) {
+    if (bytes.size() < 3 || bytes[1] != kInputKindName) {
+        return std::nullopt;
+    }
+    std::string text;
+    for (const uint8_t byte : bytes.subspan(2)) {
+        text.push_back(static_cast<char>(byte));
+    }
+    return EncodeName(text);
 }
 
 /// The byte a client sends for a turn.

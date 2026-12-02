@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <numbers>
 #include <vector>
 
@@ -280,7 +281,8 @@ TESSERA_TEST(a_snake_of_one_segment_follows_its_head) {
     }
     TESSERA_CHECK(close);
     const Snake* snake = world.FindSnake(1);
-    TESSERA_CHECK(snake != nullptr && Near(Distance(snake->head, snake->body[0]), 1.0f, 1e-4f));
+    // A meter along the path of the head, a little less in a straight line from it when the path bends.
+    TESSERA_CHECK(snake != nullptr && Distance(snake->head, snake->body[0]) > 0.9f);
 }
 
 TESSERA_TEST(remove_player_forgets_a_waiting_player) {
@@ -362,5 +364,36 @@ TESSERA_TEST(placing_a_snake_over_a_live_one_counts_the_points_of_the_old_one_as
     world.PlaceSnake(1, Vec2{50.0f, 50.0f}, 0.0f, 10);
     TESSERA_CHECK(world.FindSnake(1)->score == 10);
     TESSERA_CHECK(world.PointsLost() == 40);
-    TESSERA_CHECK(world.TotalPoints() + world.PointsLost() == world.PointsSpawned());
+    TESSERA_CHECK(world.TotalPoints() + world.PointsLost() + world.PointsDecayed() == world.PointsSpawned());
+}
+
+TESSERA_TEST(a_snake_that_turns_tightly_forever_keeps_its_whole_body_moving) {
+    // The turn is as tight as it gets (a circle of 2 m, with a body of 1 m between segments), and the player
+    // never lets go. Every segment has to keep following the one before it, the last ones included.
+    World world(QuietRules(), 60);
+    world.PlaceSnake(1, Vec2{0.0f, 0.0f}, 0.0f, 60);
+    for (int tick = 0; tick < 600; ++tick) {
+        world.SetTurn(1, Turn::Right);
+        world.Step(kTick);
+    }
+    std::vector<Vec2> before = world.FindSnake(1)->body;
+    std::vector<float> walked(before.size(), 0.0f);
+    for (int tick = 0; tick < 60; ++tick) {
+        world.SetTurn(1, Turn::Right);
+        world.Step(kTick);
+        const std::vector<Vec2>& now = world.FindSnake(1)->body;
+        for (std::size_t i = 0; i < now.size(); ++i) {
+            walked[i] += Distance(before[i], now[i]);
+            before[i] = now[i];
+        }
+    }
+    float least = 1.0e9f;
+    for (const float meters : walked) {
+        least = std::min(least, meters);
+    }
+    // Two seconds of a head at 6 m/s: every segment should have walked a good part of that.
+    TESSERA_CHECK(least > 6.0f);
+    if (least <= 6.0f) {
+        std::printf("  (the segment that walked least went %.2f m in two seconds)\n", least);
+    }
 }

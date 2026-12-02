@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <span>
 #include <utility>
@@ -29,6 +30,9 @@ struct Snake {
     float heading = 0.0f; ///< Radians, from -pi to pi. Zero looks along +x; it grows from +x towards +z.
     uint32_t score = 0;
     std::vector<Vec2> body;
+    /// Where the head has been, newest first (the first point is the head). The body is laid along this path,
+    /// one segment each `spacing` meters, so that a snake that coils keeps every segment moving.
+    std::deque<Vec2> trail;
     Turn turn = Turn::Straight;
     uint32_t idle_ticks = 0; ///< Ticks since the last `SetTurn`.
 };
@@ -125,15 +129,22 @@ public:
     uint64_t PointsLost() const noexcept {
         return points_lost_;
     }
+    /// The points of the food that went because the world had more than `Rules::food_cap` pieces. What is
+    /// in the world, what was lost and what decayed add up to what the game spawned.
+    uint64_t PointsDecayed() const noexcept {
+        return points_decayed_;
+    }
 
 private:
     void Spawn(PlayerId player);
     Snake MakeSnake(PlayerId player, Vec2 head, float heading, uint32_t score) const;
     void MoveSnakes(double dt_seconds);
+    void LayBodyAlongTrail(Snake& snake) const;
     std::vector<std::pair<PlayerId, DeathCause>> FindCollisions() const;
     void EatFood(const std::vector<std::pair<PlayerId, DeathCause>>& dying);
     void KillSnake(PlayerId player, DeathCause cause);
     void MakeFood();
+    void TrimFood();
 
     Rules rules_;
     Rng rng_;
@@ -146,6 +157,7 @@ private:
     std::map<PlayerId, uint32_t> waiting_;
     uint64_t points_spawned_ = 0;
     uint64_t points_lost_ = 0;
+    uint64_t points_decayed_ = 0;
 };
 
 } // namespace snake

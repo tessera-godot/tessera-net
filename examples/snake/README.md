@@ -4,20 +4,78 @@ A multiplayer snake game, written the way a game would use this repository: the 
 `schema.json`, and the C++ and the GDScript come from it while the project is built (see
 [Describe your entities once](../../docs/guides/describe-your-entities-once.md)). The snakes move on a flat world, eat
 food to grow, and die when a head runs into the body of another snake or out of the world. Two heads that meet kill
-each other, and running into your own body does not kill. A snake that dies turns into food where it was.
+each other, and running into your own body does not kill. A snake that dies turns into food where it was, and a new
+one comes a moment later. The world keeps a limited amount of food: when there is more, the oldest goes.
 
-What is here:
+There is a Godot client, in `godot/`. It shows the arena from above, with the snakes as chains of circles, your score and
+length, a leaderboard of the ten highest scores, a minimap of the whole world, and a screen where you type the name that
+the other players see. Your own snake moves at once (the client guesses where the server will put it, and the server
+corrects the guess); the rest is shown a few ticks in the past, smoothed between two states of the server.
 
-- `rules/`: the rules, plain C++ with no network and no clock (`snake_rules`).
+## Play it
+
+You need Godot 4.5 or newer, a C++ compiler, CMake, and the extension of this repository. These are the commands for
+Windows and PowerShell, from the root of the repository. The paths to the Godot executable and to the folder of
+godot-cpp are the ones to change.
+
+    # 1. The extension (Debug), once: the Godot project loads it from build/windows-msvc-extension-debug.
+    cmake --preset windows-msvc-extension-debug -DFETCHCONTENT_SOURCE_DIR_GODOT_CPP=<folder of godot-cpp>
+    cmake --build --preset windows-msvc-extension-debug --target tessera_net_godot
+
+    # 2. The snake server, which needs ENet (the first configure fetches it; see the guide to use a copy you have).
+    cmake -S examples/snake -B build/snake -G "Visual Studio 17 2022" -A x64 -DSNAKE_WITH_ENET=ON
+    cmake --build build/snake --config Release --target snake_server
+
+    # 3. Let Godot read the project once (the first import can end in a crash; run it again if it does).
+    $godot = "<path to the Godot executable>"
+    & $godot --headless --path examples/snake/godot --import
+
+    # 4. Play: the server in one terminal, then two clients side by side.
+    build/snake/Release/snake_server.exe --port=7777 --bind=127.0.0.1
+    & $godot --path examples/snake/godot --resolution 960x540 --position 0,40 -- --port=7777
+    & $godot --path examples/snake/godot --resolution 960x540 --position 960,40 -- --port=7777
+
+W, A, S and D, or the arrow keys, are directions on the screen, whichever way the snake is looking: W is up, S is down, A is
+left and D is right, and two keys together make a diagonal. The snake turns the short way towards the direction you ask for, and
+a snake that is told to go back the way it came turns to its right. With no key down, move the mouse and the snake turns towards
+the pointer; press a direction key and the keys take over again. A snake that is asked for nothing goes straight. The client asks for a name when it starts and remembers it in
+`user://snake.cfg`, which two clients on one machine share; `--name=Ana` skips the screen and does not remember the name,
+so two clients can have two names. Other arguments: `--host=`, `--port=`, `--turn=left` or `--turn=right` (a turn that
+never changes, for trying things without a keyboard) and `--stats` (a line a second about the connection and the
+prediction, in the console). The client has the code of the demo that tries again on its own when the connection drops, as a new player; it has not been tried from end to end.
+On Linux the steps are the same, with the presets `linux-extension-debug`, the target `snake_server` and the
+`godot` of your system.
+
+The `.gdextension` file of the project points at the libraries that those presets build, in `build/` at the root of this
+repository (`../../../build/...`). If you copy the project somewhere else, change the paths in it.
+
+To tune the game, edit the numbers in `rules/rules.hpp` (speed, how fast a snake turns, how many points make a segment,
+how much food there is and its limit, how long a dead player waits) and build `snake_server` again. The client copies
+four of them, because it has to guess the movement of your snake: `speed`, `turn_rate`, `points_per_segment` and
+`max_segments`, at the top of `godot/snake_logic.gd`. Change those in both places; a test of the client reads them from
+`rules.hpp` and fails if they differ. The numbers of the rules do not change the schema, so the client does not need
+anything else. A change in `schema.json` is different: the build writes `godot/snake_schema.gd` again, commit it with the
+change, and let Godot read the project again (step 3).
+
+## What is here
+
+- `rules/`: the rules, plain C++ with no network and no clock (`snake_rules`), and the codec of the names.
 - `server/`: the game for `ServerHost` (`snake::Game`), and `main.cpp`, which runs it on a real port.
 - `schema.json` and `godot/snake_schema.gd`: the schema, and the script that the build writes from it. The script is kept in
   the repository, and a test of this repository (`tessera_snake_in_a_project`, with `-DTESSERA_TEST_SCHEMA_PROJECT=ON`) fails if it is
   not what the build makes.
-- `tests/`: tests of the rules and of the server with simulated players. They use the small test framework in the `tests/`
-  folder of this repository, so a project that copies this example takes that folder along (or its own framework).
+- `godot/`: the Godot project (`project.godot`, `main.tscn`). `main.gd` talks to the server, `snake_logic.gd` has the plain
+  functions (the movement rule for the prediction, the names, the leaderboard), and `world_view.gd`, `hud.gd`,
+  `minimap.gd` and `menu.gd` draw. The functions for reconnecting come from the client of
+  [`godot-client-demo`](../godot-client-demo/README.md), which is the place to start if you want a smaller example.
+- `tests/`: tests of the rules and of the server with simulated players, which use the small test framework in the `tests/`
+  folder of this repository (a project that copies this example takes that folder along, or its own framework), and
+  `tests/godot/`, which runs the Godot project in a Godot without a window.
 - `measure/`: a program that plays with bots and prints how long a tick takes and how much is sent.
 
-Build and test it as a project of its own (the first configure needs no download):
+## Build and test
+
+The server side builds as a project of its own (the first configure needs no download):
 
     cmake -S examples/snake -B build/snake
     cmake --build build/snake
@@ -31,5 +89,20 @@ in the last bit between systems).
 configure fetches it. Start `snake_server --port=7777`, then `snake_terminal --port=7777` (type `a`, `d` or `s` and Enter to
 turn left, turn right or go straight; `--bot` lets the program play).
 
-It was built and tried on Windows (Visual Studio 2022) and in a Linux container (gcc and clang). Nobody has played it with
-a keyboard yet.
+The client has two tests that use a Godot without a window. `tessera_snake_godot` is registered by this repository when
+you configure the extension with `-DTESSERA_EXTENSION_GODOT=<path to a Godot executable that can run headless>`: it checks
+that the script of the schema has the hash of the server's file, that the numbers copied from the rules are the rules',
+and the plain functions and screens of the client. `snake_godot_play` plays the client against a real `snake_server` for
+a few seconds, and checks that the name comes back on the blip and that the prediction followed the server; it is
+registered by this project when you give `-DSNAKE_WITH_ENET=ON -DSNAKE_GODOT=<Godot executable>` and
+`-DSNAKE_EXTENSION_BUILD=<the extension folder of a build of this repository>`, for example
+`build/windows-msvc-extension-debug/extension`.
+
+## What has been tried
+
+The server side was built and tested on Windows (Visual Studio 2022) and in a Linux container (gcc and clang). The two
+Godot tests passed on Windows with Godot 4.7.2 and the Debug extension, and in the container with a Godot 4.7.2 built from
+source (the first test with gcc and with clang, the second with gcc). A client without a window, the real server and a
+dozen bots were run together on Windows, and a window was looked at in screenshots of the arena, the leaderboard, the minimap and
+the name screen. The screen of the death was not seen in a window. One person has played it on Windows with the keyboard
+and the mouse, and it worked; the feel of the turns, the size of the world and the amount of food are still starting values to tune.
