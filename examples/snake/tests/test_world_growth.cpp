@@ -278,3 +278,25 @@ TESSERA_TEST(with_a_scale_of_one_nothing_grows) {
     TESSERA_CHECK(a.FindSnake(1) != nullptr && a.FindSnake(2) != nullptr);
     TESSERA_CHECK(a.FindSnake(1)->score == kWide + 3 || a.FindSnake(2)->score == kWide + 3);
 }
+
+TESSERA_TEST(a_new_snake_appears_clear_of_the_edge_of_a_wide_head) {
+    // The head can be wider than the segments, so the clearance is counted from its own edge: here the head
+    // of a snake of 1024 points has a radius of 8 m, and its segments of 2 m.
+    Rules rules = GrowingRules();
+    rules.head_radius = 2.0f;
+    rules.half_size = 60.0f;
+    int too_close = 0;
+    for (uint64_t seed = 1; seed <= 80; ++seed) {
+        World world(rules, seed);
+        world.PlaceSnake(100, Vec2{0.0f, 0.0f}, 0.0f, kWide);
+        world.AddPlayer(1);
+        world.Step(kExactStep);
+        const snake::Snake* wide = world.FindSnake(100);
+        const snake::Snake* born = world.FindSnake(1);
+        TESSERA_CHECK(wide != nullptr && born != nullptr);
+        // Both moved 1 m in the step, so what was 8 m clear is at least 6 m clear.
+        const float edge = Distance(born->head, wide->head) - rules.HeadRadiusFor(kWide);
+        too_close += edge < rules.spawn_clearance - 2.0f - 1e-3f;
+    }
+    TESSERA_CHECK(too_close == 0);
+}

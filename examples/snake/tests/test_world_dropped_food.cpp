@@ -238,3 +238,18 @@ TESSERA_TEST(a_marked_piece_is_eaten_like_any_other) {
     TESSERA_CHECK(events.food_removed.size() == 1 && events.food_removed[0] == id);
     TESSERA_CHECK(FindFood(world, id) == nullptr);
 }
+
+TESSERA_TEST(the_digest_sees_when_the_highlight_ends) {
+    // Two worlds whose pieces stand out for different times are the same in everything but the time that the
+    // mark goes away, and the digest tells them apart.
+    World short_mark(ShortHighlight(5), 3);
+    World long_mark(ShortHighlight(6), 3);
+    for (World* world : {&short_mark, &long_mark}) {
+        PlaceThreeSegments(*world, 1, 0.0f);
+        world->Kill(1);
+    }
+    TESSERA_CHECK(short_mark.Digest() != long_mark.Digest());
+    short_mark.Step(kExactStep);
+    long_mark.Step(kExactStep);
+    TESSERA_CHECK(short_mark.Digest() != long_mark.Digest());
+}
