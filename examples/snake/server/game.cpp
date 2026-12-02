@@ -85,6 +85,31 @@ Game::Game(GameOptions options) : options_(std::move(options)) {
     }
 }
 
+Game::ViewObservers Game::ObserversFor(Vec2 head, float view_scale) {
+    ViewObservers view;
+    const float half_width = kWindowHalfWidth * view_scale;
+    const float half_height = kWindowHalfHeight * view_scale;
+    // One observer on the head is enough while the corner of the window is within the guaranteed range of it.
+    if (std::hypot(half_width, half_height) <= kGuaranteedRange) {
+        view.items[0] = tessera::net::Observer{head.x, 0.0f, head.z};
+        view.count = 1;
+        return view;
+    }
+    // Otherwise they stand above and below the head, and to its sides as far as it takes for the corner of
+    // the window to be exactly at the guaranteed range of the nearest one (and not at all to the sides when
+    // the window is tall but narrow enough that above and below is all it needs).
+    const float up = half_height * 0.5f;
+    const float side = std::max(0.0f, half_width - std::sqrt(kGuaranteedRange * kGuaranteedRange - up * up));
+    const std::size_t columns = side > 0.0f ? 2 : 1;
+    for (const float dz : {-up, up}) {
+        for (std::size_t column = 0; column < columns; ++column) {
+            const float dx = columns == 1 ? 0.0f : (column == 0 ? -side : side);
+            view.items[view.count++] = tessera::net::Observer{head.x + dx, 0.0f, head.z + dz};
+        }
+    }
+    return view;
+}
+
 tessera::server::WorldSetup Game::DescribeWorld() {
     tessera::server::WorldSetup setup;
     setup.schema = &schema_;
@@ -93,6 +118,10 @@ tessera::server::WorldSetup Game::DescribeWorld() {
         setup.relevancy.types[type] =
             tessera::net::TypeRelevancy{tessera::net::RelevancyMode::Spatial, kViewRange, kViewMargin};
     }
+    // A snake that has grown sees from up to four places around its head (see `ObserversFor`): the engine
+    // allows them, and it lets a player lag behind its observers by this much before it looks again.
+    setup.relevancy.max_observers_per_connection = kMaxObservers;
+    setup.relevancy.observer_tolerance = kViewTolerance;
     // The world is flat: the cells are as wide as the range, and so tall that there is one layer.
     setup.grid = tessera::net::GridConfig{kGridCell, 1000.0f, kGridCell};
     setup.replication.max_visible_per_connection = kMaxVisible;
@@ -364,11 +393,11 @@ void Game::UpdateEntities() {
                     tessera::net::PendingMove{part.id, snake->body[i].x, 0.0f, snake->body[i].z});
             }
         }
-        // The player sees what is near its own head. Cheap: the engine only looks again after the observer
-        // moved a few meters.
-        const tessera::net::Observer eye{snake->head.x, 0.0f, snake->head.z};
-        context_->replication.Relevancy().SetObservers(player,
-                                                       std::span<const tessera::net::Observer>(&eye, 1));
+        // The player sees what is near its own head, and a snake that has grown sees more. Cheap: the engine
+        // only looks again after an observer moved a few meters.
+        const ViewObservers view = ObserversFor(snake->head, options_.rules.ViewScaleFor(snake->score));
+        context_->replication.Relevancy().SetObservers(
+            player, std::span<const tessera::net::Observer>(view.items.data(), view.count));
     }
     context_->grid.ApplyMoves(moves_);
 }

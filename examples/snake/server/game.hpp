@@ -8,10 +8,12 @@
 #include "rules/world.hpp"
 #include "snake_schema.hpp"
 #include "tessera/net/entity_table.hpp"
+#include "tessera/net/relevancy/relevancy_types.hpp"
 #include "tessera/net/replication/property_schema.hpp"
 #include "tessera/net/spatial_grid.hpp"
 #include "tessera/server/game_logic.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -35,9 +37,32 @@ struct GameOptions {
 
 class Game final : public tessera::server::IGameLogic {
 public:
-    /// How far a player sees, in meters: half the diagonal of a screen 46 m wide and 26 m high, plus what the
-    /// observer may lag (`observer_tolerance`, 4 m) and what a snake moves in a fifth of a second.
+    /// The window of the camera of a snake that has not grown, in meters from the head to each side: 46 m
+    /// wide and 26 m high. A snake that has grown sees a window that many times larger
+    /// (`Rules::ViewScaleFor`).
+    static constexpr float kWindowHalfWidth = 23.0f;
+    static constexpr float kWindowHalfHeight = 13.0f;
+    /// What an observer may lag behind its place before the relevancy engine looks again
+    /// (`observer_tolerance`), and what a snake moves in a fifth of a second (6 m/s).
+    static constexpr float kViewTolerance = 4.0f;
+    static constexpr float kViewLag = 1.2f;
+    /// How far a player sees, in meters: half the diagonal of a screen 46 m wide and 26 m high (26.4 m), plus
+    /// what the observer may lag and what a snake moves in a fifth of a second.
     static constexpr float kViewRange = 32.0f;
+    /// The distance from an observer to which everything is in view for sure, once the lag is taken away.
+    static constexpr float kGuaranteedRange = kViewRange - kViewTolerance - kViewLag;
+    /// The most observers a player has: the head, or four around it for a snake that has grown.
+    static constexpr uint32_t kMaxObservers = 4;
+    /// The places a player sees from.
+    struct ViewObservers {
+        std::array<tessera::net::Observer, kMaxObservers> items{};
+        std::size_t count = 0;
+    };
+    /// Where a player with a snake whose head is at `head` and whose view is `view_scale` times the window
+    /// sees from. Everything in that window is within `kGuaranteedRange` of one of the observers: one
+    /// observer on the head while that is enough, and otherwise two or four, spread above and below and to
+    /// the sides of the head.
+    static ViewObservers ObserversFor(Vec2 head, float view_scale);
     /// A thing that is in view stays in view this much further out.
     static constexpr float kViewMargin = 4.0f;
     /// The grid is flat, and a cell is about as wide as the range.
