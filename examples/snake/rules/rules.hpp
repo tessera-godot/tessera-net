@@ -48,6 +48,8 @@ struct Rules {
     /// The world never keeps more than this many pieces of food: when there are more, the oldest go first. A
     /// world that does not want a limit sets it to UINT32_MAX (0 is a limit like any other, not "no limit").
     uint32_t food_cap = 8000;
+    /// How long a piece left by a dead snake stands out, in ticks. 0 for no highlight at all.
+    uint32_t dropped_food_ticks = 600;
     /// A snake grows with its score: its head and its segments are this many times wider at
     /// `radius_full_score` points and above than they are at 0 points. 1 for snakes that never change size.
     float max_radius_scale = 4.0f;

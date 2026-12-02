@@ -67,6 +67,7 @@ add_executable(snake_rules_tests
                tests/test_rules_rng.cpp
                tests/test_world_collisions.cpp
                tests/test_world_death.cpp
+               tests/test_world_dropped_food.cpp
                tests/test_world_eating.cpp
                tests/test_world_food.cpp
                tests/test_world_food_cap.cpp

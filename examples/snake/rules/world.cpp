@@ -71,9 +71,21 @@ World::World(const Rules& rules, uint64_t seed) : rules_(rules), rng_(seed) {
 }
 
 uint32_t World::AddFood(Vec2 position, uint32_t value) {
-    const Food food{next_food_id_++, position, value};
+    return PushFood(position, value, 0, 0);
+}
+
+uint32_t World::PushFood(Vec2 position, uint32_t value, uint32_t dropped_by, uint64_t fades_at) {
+    Food food;
+    food.id = next_food_id_++;
+    food.position = position;
+    food.value = value;
+    food.dropped_by = dropped_by;
+    food.fades_at = fades_at;
     foods_.push_back(food);
     events_.food_added.push_back(food);
+    if (dropped_by != 0) {
+        highlights_.push_back(Highlight{fades_at, food.id});
+    }
     return food.id;
 }
 
@@ -133,7 +145,9 @@ void World::Step(double dt_seconds) {
     }
     // 9. The world makes food again.
     MakeFood();
-    // 10. Too much food: the oldest goes.
+    // 10. The pieces that a dead snake left stop standing out, when their time is up.
+    FadeFood();
+    // 11. Too much food: the oldest goes.
     TrimFood();
 }
 
@@ -206,7 +220,12 @@ void World::KillSnake(PlayerId player, DeathCause cause) {
     for (uint32_t k = 0; k < pieces; ++k) {
         const uint32_t value = snake.score / pieces + (k < snake.score % pieces ? 1 : 0);
         const std::size_t at = static_cast<std::size_t>(k) * segments / pieces;
-        AddFood(snake.body[at], value);
+        // The piece says whose it was for a while (the owner plus one, so that the owner 0 is not "nobody").
+        if (rules_.dropped_food_ticks == 0) {
+            AddFood(snake.body[at], value);
+        } else {
+            PushFood(snake.body[at], value, player + 1, tick_ + rules_.dropped_food_ticks);
+        }
     }
     events_.died.push_back(Death{player, cause, snake.score, pieces});
     if (cause != DeathCause::Disconnected) {
@@ -285,6 +304,24 @@ void World::MakeFood() {
         const float z = rng_.Between(-rules_.half_size + 2.0f, rules_.half_size - 2.0f);
         AddFood(Vec2{x, z}, rules_.food_value);
         points_spawned_ += rules_.food_value;
+    }
+}
+
+// A piece whose highlight ran out is the same piece, in the same place with the same points, and no longer
+// says whose it was. One that is gone by now (eaten, or taken out by the limit of food) is not there to be
+// found, and nothing is said about it. The pieces are in order of id, so a piece is found by halving.
+void World::FadeFood() {
+    while (!highlights_.empty() && highlights_.front().ends_at <= tick_) {
+        const uint32_t id = highlights_.front().id;
+        highlights_.pop_front();
+        const auto found =
+            std::lower_bound(foods_.begin(), foods_.end(), id,
+                             [](const Food& food, uint32_t wanted) { return food.id < wanted; });
+        if (found != foods_.end() && found->id == id) {
+            found->dropped_by = 0;
+            found->fades_at = 0;
+            events_.food_faded.push_back(id);
+        }
     }
 }
 
@@ -474,6 +511,8 @@ uint64_t World::Digest() const noexcept {
         hash.Add(food.position.x);
         hash.Add(food.position.z);
         hash.Add(static_cast<uint64_t>(food.value));
+        hash.Add(static_cast<uint64_t>(food.dropped_by));
+        hash.Add(food.fades_at);
     }
     for (const auto& [player, snake] : snakes_) {
         hash.Add(static_cast<uint64_t>(player));
