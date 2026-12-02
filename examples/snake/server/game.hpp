@@ -108,6 +108,7 @@ private:
     void UpdateEntities();
     void CreateBlip(PlayerId player, const Snake& snake, Entities& entities);
     void CreateFood(const Food& food);
+    void FadeFood(uint32_t id);
     void DestroyFood(uint32_t id);
 
     GameOptions options_;

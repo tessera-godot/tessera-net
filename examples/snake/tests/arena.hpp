@@ -117,6 +117,27 @@ public:
         return total;
     }
 
+    /// The ids of the pieces of food `client` sees.
+    std::vector<tessera::net::EntityId> FoodSeen(const tessera::net::ClientReplica& client) const {
+        std::vector<tessera::net::EntityId> found;
+        client.ForEachEntity([&](tessera::net::EntityId id, const uint32_t*) {
+            if (id.type() == schema::kFoodType) {
+                found.push_back(id);
+            }
+        });
+        return found;
+    }
+
+    /// The `dropped_by` of a piece of food, as the client reads it: 0 for ordinary food, otherwise the number
+    /// of the snake that left it plus one (-1 when the client does not have the piece).
+    int64_t DroppedByOf(const tessera::net::ClientReplica& client, tessera::net::EntityId food) const {
+        const tessera::net::TypeSchema* type = schema->Find(schema::kFoodType);
+        const uint32_t* words = client.WordsOf(food);
+        return words == nullptr
+                   ? -1
+                   : tessera::net::IntegerValue(type->properties[2], words + type->properties[2].word_offset);
+    }
+
     /// The id of the blip of the player `owner` as `client` sees it (null if it does not see one).
     tessera::net::EntityId BlipOf(const tessera::net::ClientReplica& client, uint32_t owner) const {
         const tessera::net::TypeSchema* type = schema->Find(schema::kBlipType);

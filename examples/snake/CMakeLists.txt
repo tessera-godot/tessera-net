@@ -92,6 +92,7 @@ add_executable(snake_server_tests
                tests/test_game_basics.cpp
                tests/test_game_blips.cpp
                tests/test_game_cycles.cpp
+               tests/test_game_dropped_food.cpp
                ${SNAKE_TEST_SUPPORT})
 target_include_directories(snake_server_tests PRIVATE ${TESSERA_NET_DIR}/tests)
 target_link_libraries(snake_server_tests PRIVATE snake_game)

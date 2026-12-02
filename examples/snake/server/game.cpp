@@ -76,6 +76,9 @@ Game::Game(GameOptions options) : options_(std::move(options)) {
     }
     static_assert(schema::kBlipNameMax >= static_cast<int64_t>((uint64_t{1} << (6 * kNameMaxChars)) - 1),
                   "the name of a blip has to hold ten characters of six bits");
+    // The piece of food of a dead snake says whose it was with the owner plus one.
+    static_assert(schema::kFoodDroppedByMax >= static_cast<int64_t>(kMaxPlayerId) + 1,
+                  "the owner of a piece of food, plus one, has to fit in the column of the schema");
     if (static_cast<double>(rules.half_size) + 20.0 > static_cast<double>(schema::kHeadPositionRange)) {
         throw std::invalid_argument(
             "snake game: the world does not fit in the range of the positions of the schema");
@@ -207,6 +210,10 @@ void Game::ApplyEvents() {
     for (const Food& food : events.food_added) {
         CreateFood(food);
     }
+    // ...then the pieces that stopped standing out, and last the pieces that went.
+    for (const uint32_t id : events.food_faded) {
+        FadeFood(id);
+    }
     for (const uint32_t id : events.food_removed) {
         DestroyFood(id);
     }
@@ -270,8 +277,19 @@ void Game::CreateFood(const Food& food) {
         return;
     }
     const uint32_t value = std::min<uint32_t>(food.value, static_cast<uint32_t>(schema::kFoodValueMax));
-    foods_->Columns(part.where.page).value[part.where.slot] = static_cast<uint16_t>(value);
+    auto& columns = foods_->Columns(part.where.page);
+    columns.value[part.where.slot] = static_cast<uint16_t>(value);
+    columns.dropped_by[part.where.slot] = food.dropped_by;
     food_parts_.emplace(food.id, part);
+}
+
+void Game::FadeFood(uint32_t id) {
+    const auto found = food_parts_.find(id);
+    if (found == food_parts_.end()) {
+        return; // it is gone already
+    }
+    foods_->Columns(found->second.where.page).dropped_by[found->second.where.slot] = 0;
+    foods_->MarkDirty(found->second.id);
 }
 
 void Game::DestroyFood(uint32_t id) {
@@ -438,7 +456,8 @@ bool Game::EntitiesMatchWorld() const {
         }
         const auto& columns = foods_->Columns(found->second.where.page);
         if (columns.position_x[found->second.where.slot] != food.position.x ||
-            columns.position_z[found->second.where.slot] != food.position.z) {
+            columns.position_z[found->second.where.slot] != food.position.z ||
+            columns.dropped_by[found->second.where.slot] != food.dropped_by) {
             return false;
         }
     }
