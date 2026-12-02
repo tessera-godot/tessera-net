@@ -103,6 +103,9 @@ TESSERA_TEST(rules_refuse_a_radius_that_cannot_work) {
         {"max_radius_scale", [](Rules& r) { r.max_radius_scale = 0.5f; }},
         {"radius_full_score", [](Rules& r) { r.radius_full_score = 0; }},
         {"max_view_scale", [](Rules& r) { r.max_view_scale = 0.9f; }},
+        // The observers of a snake cover a window up to twice the one of the camera, and no more.
+        {"max_view_scale", [](Rules& r) { r.max_view_scale = 2.01f; }},
+        {"max_view_scale", [](Rules& r) { r.max_view_scale = 5.0f; }},
     };
     for (const Case& test : cases) {
         Rules rules;
@@ -116,6 +119,9 @@ TESSERA_TEST(rules_refuse_a_radius_that_cannot_work) {
     fixed.max_radius_scale = 1.0f;
     fixed.max_view_scale = 1.0f;
     TESSERA_CHECK(fixed.Validate().empty());
+    Rules widest;
+    widest.max_view_scale = 2.0f;
+    TESSERA_CHECK(widest.Validate().empty());
     TESSERA_CHECK(Rules{}.Validate().empty());
 }
 
@@ -129,4 +135,16 @@ TESSERA_TEST(distances_without_a_score_are_those_of_a_new_snake) {
     Rules flat;
     flat.max_radius_scale = 1.0f;
     TESSERA_CHECK(rules.MaxSafeStep() == flat.MaxSafeStep());
+}
+
+TESSERA_TEST(the_head_and_the_segments_grow_from_their_own_radii) {
+    // With heads that are wider than segments to begin with, each keeps its own base radius at every size.
+    Rules rules;
+    rules.head_radius = 1.0f;
+    rules.segment_radius = 0.5f;
+    TESSERA_CHECK(rules.Validate().empty());
+    TESSERA_CHECK(Near(rules.HeadRadiusFor(0), 1.0f) && Near(rules.SegmentRadiusFor(0), 0.5f));
+    TESSERA_CHECK(Near(rules.HeadRadiusFor(1024), 4.0f) && Near(rules.SegmentRadiusFor(1024), 2.0f));
+    TESSERA_CHECK(Near(rules.KillDistanceFor(1024, 0), 4.5f) && Near(rules.KillDistanceFor(0, 1024), 3.0f));
+    TESSERA_CHECK(Near(rules.HeadOnDistanceFor(1024, 0), 5.0f));
 }

@@ -108,6 +108,12 @@ std::string Rules::Validate() const {
     if (!(max_view_scale >= 1.0f)) {
         return "max_view_scale: must be at least 1 (1 for snakes that all see the same)";
     }
+    // `Game::ObserversFor` puts four observers around the head, and they cover a window up to twice the one
+    // of the camera (a little more than that, and there are gaps in the middle of the window).
+    if (max_view_scale > 2.0f) {
+        return "max_view_scale: must be at most 2 (the observers of a snake cover a window up to twice the "
+               "camera's)";
+    }
     if (spacing >= 2.0f * KillDistance()) {
         return "spacing: must be less than twice the distance that kills, or a head could pass between two "
                "segments";

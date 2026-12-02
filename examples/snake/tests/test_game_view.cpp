@@ -38,7 +38,43 @@ std::size_t PiecesSeen(uint32_t score, const std::vector<Vec2>& places) {
     return arena.CountSeen(client, schema::kFoodType);
 }
 
+// True when every point of the window of this scale, on a grid of half a meter, is within the range that is
+// guaranteed of one of the observers.
+bool WindowIsCovered(Vec2 head, float scale) {
+    const Game::ViewObservers view = Game::ObserversFor(head, scale);
+    if (view.count < 1 || view.count > Game::kMaxObservers) {
+        return false;
+    }
+    const float half_width = Game::kWindowHalfWidth * scale;
+    const float half_height = Game::kWindowHalfHeight * scale;
+    for (float dx = -half_width; dx <= half_width + 1e-3f; dx += 0.5f) {
+        for (float dz = -half_height; dz <= half_height + 1e-3f; dz += 0.5f) {
+            float nearest = 1e9f;
+            for (std::size_t i = 0; i < view.count; ++i) {
+                nearest = std::min(nearest,
+                                   std::hypot(head.x + dx - view.items[i].x, head.z + dz - view.items[i].z));
+            }
+            if (!(nearest <= Game::kGuaranteedRange + 1e-3f)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 } // namespace
+
+TESSERA_TEST(the_observers_cover_the_largest_view_the_rules_allow) {
+    // The rules refuse a view above 2 (see `Rules::Validate`): up to there, and not only at 1.5, the four
+    // observers cover the window, and no observer is at a place that is not a number.
+    Rules widest;
+    widest.max_view_scale = 2.0f;
+    TESSERA_CHECK(widest.Validate().empty());
+    for (float scale = 1.0f; scale <= 2.0f + 1e-4f; scale += 0.01f) {
+        TESSERA_CHECK(WindowIsCovered(Vec2{3.0f, -4.0f}, scale));
+    }
+    TESSERA_CHECK(WindowIsCovered(Vec2{3.0f, -4.0f}, 2.0f));
+}
 
 TESSERA_TEST(the_observers_cover_the_view_of_every_score) {
     const Rules rules = GrowingOptions().rules;
