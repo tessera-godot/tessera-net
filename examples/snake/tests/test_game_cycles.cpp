@@ -346,6 +346,7 @@ TESSERA_TEST(a_coiled_snake_keeps_every_segment_moving_for_the_client) {
             ++still;
         }
     }
-    // After two seconds of a circle of 2 m, no segment is where it was (a few may meet it again at a quarter turn).
+    // After two seconds of a circle of 2 m, no segment is where it was (a few may meet it again at a quarter
+    // turn).
     TESSERA_CHECK(still <= 2);
 }
