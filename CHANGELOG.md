@@ -214,7 +214,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   that a test pins were changed together). A head now dies when the edge
   of the head crosses the wall of the world, half a meter before its middle does for a new snake.
 - The table of what the snake example costs, in `docs/known-gaps.md`, was measured again, and has the cost of a bigger view. The numbers
-  are not the ones it had: the program, the rules and the way the body is laid out have changed since they were written.
+  are not the ones it had: the program, the rules and the way the body is laid out have changed since they were written. Most of the
+  difference is the body that follows the path of the head, which makes every segment move and be sent (65.1 to 91.2 kbps for 128
+  players of 60 points, and 147.8 to 217.9 for 150 points); the growth of the snakes is between -4 and +3 percent of that.
+- `Rules::Validate` refuses a `max_view_scale` above 2: the four observers of `Game::ObserversFor` cover a window up to twice the
+  size of the camera's.
 - The schema of the snake example has a fourth type, so its hash is another one (`godot/snake_schema.gd` and the number
   that a test pins were changed together). The notes of the guide "Describe your entities once" about the server library, ENet
   and the sanitizers were corrected, and the guide "Using the client in Godot" points to the snake client for a movement that turns.

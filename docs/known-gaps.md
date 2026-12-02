@@ -61,12 +61,17 @@ snake sees the same window.
 | 128, 150 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=150` | 220.8 kbps | 31.0 ms | 110, 7,497, 7,991 |
 | 32, 1024 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=1024` | 234.7 kbps | 9.1 ms | 22, 2,816, 7,994 |
 
+These numbers are higher than the ones this table had before, and most of that is not the growth. The body that follows the path of the
+head (so that a snake that coils keeps moving) made every segment move and be sent: the same commands with the program of that time gave
+29.2, 65.1 and 147.8 kbps for the first three rows, before the body followed the path, and 44.1, 91.2 and 217.9 kbps after it and before the snakes grew.
+The growth itself is between -4 and +3 percent of that (42.2, 94.1 and 220.8 kbps).
+
 A tick is 33.3 ms at 30 ticks a second, so the third row leaves little room. In a world 80 m across with 128 players
 (`--half-size=40 --score=30`), crowded on purpose, the snakes grow so wide that almost all of them die, and the game would have to make the
 world larger or the crowd smaller; nothing in this repository changes that.
 
 A snake that sees further costs more. The same runs with `--max-view-scale=1.25` or `--max-view-scale=1.5` added to the command (the number is
-in `rules.hpp`, and 1 means that nobody sees further):
+in `rules.hpp`, 1 means that nobody sees further, and the rules refuse more than 2, which is what the four observers cover):
 
 | Players, starting score | `--max-view-scale` | Sent to each player | `Step`, 99th percentile |
 |---|---|---|---|
