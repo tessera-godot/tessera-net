@@ -311,3 +311,41 @@ TESSERA_TEST(food_cap_removes_the_entities_too) {
     TESSERA_CHECK(arena.CountSeen(client, schema::kFoodType) == 5);
     TESSERA_CHECK(arena.game.EntitiesMatchWorld());
 }
+
+TESSERA_TEST(a_coiled_snake_keeps_every_segment_moving_for_the_client) {
+    Arena arena;
+    ClientReplica& client = arena.AddClient();
+    arena.Join(client);
+    const uint32_t id = client.ConnectionId();
+    Place(arena, id, Vec2{0.0f, 0.0f}, 0.0f, 60);
+    auto positions = [&]() {
+        std::vector<std::pair<uint64_t, Position>> found;
+        client.ForEachEntity([&](EntityId entity, const uint32_t*) {
+            if (entity.type() == schema::kSegmentType) {
+                found.emplace_back(entity.raw(), arena.PositionOf(client, entity));
+            }
+        });
+        return found;
+    };
+    for (int tick = 0; tick < 400; ++tick) {
+        Arena::Steer(client, Turn::Right);
+        arena.Step();
+    }
+    const auto before = positions();
+    for (int tick = 0; tick < 60; ++tick) {
+        Arena::Steer(client, Turn::Right);
+        arena.Step();
+    }
+    const auto after = positions();
+    TESSERA_CHECK(before.size() == 21 && after.size() == 21);
+    std::size_t still = 0;
+    for (std::size_t i = 0; i < before.size() && i < after.size(); ++i) {
+        const double dx = before[i].second[0] - after[i].second[0];
+        const double dz = before[i].second[2] - after[i].second[2];
+        if (before[i].first == after[i].first && std::hypot(dx, dz) < 0.05) {
+            ++still;
+        }
+    }
+    // After two seconds of a circle of 2 m, no segment is where it was (a few may meet it again at a quarter turn).
+    TESSERA_CHECK(still <= 2);
+}
