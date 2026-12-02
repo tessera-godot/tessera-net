@@ -63,6 +63,10 @@ func _check_copied_numbers() -> void:
 	_check("max radius scale is the one of the rules", _near(SnakeLogic.MAX_RADIUS_SCALE, float(arguments.get("max-radius-scale", "-1"))), "%s against %s" % [SnakeLogic.MAX_RADIUS_SCALE, arguments.get("max-radius-scale")])
 	_check("score for the full radius is the one of the rules", SnakeLogic.RADIUS_FULL_SCORE == int(arguments.get("radius-full-score", "-1")), "%s against %s" % [SnakeLogic.RADIUS_FULL_SCORE, arguments.get("radius-full-score")])
 	_check("max view scale is the one of the rules", _near(SnakeLogic.MAX_VIEW_SCALE, float(arguments.get("max-view-scale", "-1"))), "%s against %s" % [SnakeLogic.MAX_VIEW_SCALE, arguments.get("max-view-scale")])
+	_check("segment radius is the one of the rules", _near(SnakeLogic.SEGMENT_BASE_RADIUS, float(arguments.get("segment-radius", "-1"))), "%s against %s" % [SnakeLogic.SEGMENT_BASE_RADIUS, arguments.get("segment-radius")])
+	_check("head radius is the one of the rules", _near(SnakeLogic.SEGMENT_BASE_RADIUS, float(arguments.get("head-radius", "-1"))) and SnakeLogic.HEAD_BASE_VISUAL_RADIUS >= SnakeLogic.SEGMENT_BASE_RADIUS, "%s against %s" % [SnakeLogic.SEGMENT_BASE_RADIUS, arguments.get("head-radius")])
+	_check("half size of the world is the one of the rules", _near(SnakeLogic.HALF_SIZE, float(arguments.get("half-size", "-1"))), "%s against %s" % [SnakeLogic.HALF_SIZE, arguments.get("half-size")])
+	_check("max view scale is one the rules accept (1 to 2)", SnakeLogic.MAX_VIEW_SCALE >= 1.0 and SnakeLogic.MAX_VIEW_SCALE <= 2.0, str(SnakeLogic.MAX_VIEW_SCALE))
 
 
 func _check_steering() -> void:
@@ -202,6 +206,21 @@ func _check_growth() -> void:
 	var falling := SnakeLogic.ease_view_scale(1.5, 1.0, 0.01)
 	var arriving := SnakeLogic.ease_view_scale(1.45, 1.5, 0.1)
 	_check("the view widens by about one a second and narrows at once", _near(rising, 1.1, 1e-3) and _near(falling, 1.0) and _near(arriving, 1.5), "%s %s %s" % [rising, falling, arriving])
+	# A view that is larger than one (the game starts with 1, so these give the scale that the rules would): none for a new
+	# snake, the whole of it for a big one, and in between as much as the radius has grown.
+	var halfway := (SnakeLogic.radius_scale(150) - 1.0) / (SnakeLogic.MAX_RADIUS_SCALE - 1.0)
+	_check("a view of 1.5 grows with the snake from 1 to 1.5", _near(SnakeLogic.view_scale(0, 1.5), 1.0) and _near(SnakeLogic.view_scale(1024, 1.5), 1.5) and _near(SnakeLogic.view_scale(150, 1.5), 1.0 + 0.5 * halfway) and SnakeLogic.view_scale(60, 1.5) > 1.0, "%s %s %s" % [SnakeLogic.view_scale(0, 1.5), SnakeLogic.view_scale(1024, 1.5), SnakeLogic.view_scale(150, 1.5)])
+	# The camera on its way up, a frame at a time: it widens by about one a second, does not pass what the view says, and the
+	# window it shows is never larger than the server covers for that view.
+	var current := 1.0
+	var steps := 0
+	var camera_ok := true
+	while current < 1.5 - 1e-9 and steps < 100:
+		var before_zoom := SnakeLogic.zoom_for(size, current)
+		current = SnakeLogic.ease_view_scale(current, 1.5, 1.0 / SnakeLogic.TICK_RATE)
+		camera_ok = camera_ok and current <= 1.5 + 1e-9 and SnakeLogic.zoom_for(size, current) < before_zoom and size.x / SnakeLogic.zoom_for(size, current) <= SnakeLogic.VIEW_WIDTH * current + 1e-3
+		steps += 1
+	_check("the camera widens frame by frame to the view of the snake and stops there", camera_ok and _near(current, 1.5) and steps >= 14 and steps <= 17, "%s after %d frames" % [current, steps])
 	var plain := SnakeLogic.food_style(1, 0, 5)
 	_check("a piece of ordinary food looks as it always did", _near(plain["radius"], 0.29) and plain["color"] == SnakeLogic.owner_color(0) and _near(plain["glow_scale"], 2.2) and _near(plain["glow_alpha"], 0.2), str(plain))
 	var dropped := SnakeLogic.food_style(1, 3, 5)

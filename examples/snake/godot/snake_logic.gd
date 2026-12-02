@@ -16,7 +16,7 @@ const MAX_SEGMENTS := 128
 # snake that has grown sees up to MAX_VIEW_SCALE times the window. Change them there and here together.
 const MAX_RADIUS_SCALE := 4.0
 const RADIUS_FULL_SCORE := 1024
-const MAX_VIEW_SCALE := 1.0
+const MAX_VIEW_SCALE := 1.0  # at most 2: the rules refuse more, because the observers of the server cover no more
 # The size of a new snake, in meters: the segments are this big, and the head is drawn a little bigger.
 const SEGMENT_BASE_RADIUS := 0.5
 const HEAD_BASE_VISUAL_RADIUS := 0.65
@@ -203,10 +203,10 @@ static func head_visual_radius(score: int) -> float:
 
 # How many times the window of the camera a snake with this score sees: it follows the size of the snake. This is
 # Rules::ViewScaleFor.
-static func view_scale(score: int) -> float:
+static func view_scale(score: int, max_scale := MAX_VIEW_SCALE) -> float:
 	if MAX_RADIUS_SCALE <= 1.0:
 		return 1.0
-	return 1.0 + (MAX_VIEW_SCALE - 1.0) * (radius_scale(score) - 1.0) / (MAX_RADIUS_SCALE - 1.0)
+	return 1.0 + (max_scale - 1.0) * (radius_scale(score) - 1.0) / (MAX_RADIUS_SCALE - 1.0)
 
 
 # The view scale that the camera uses on its way to the one it wants: it widens by about one a second at most, because
