@@ -40,19 +40,20 @@ bool Alive(const World& world, snake::PlayerId player) {
 } // namespace
 
 TESSERA_TEST(head_beyond_the_border_dies) {
-    // The border is strict: a head exactly on the edge is still inside.
+    // The border is strict, and it is the edge of the head that counts (a radius of 0.5 m): a head whose edge
+    // is exactly on the wall is still inside.
     World world(ExactRules(), 1);
-    world.PlaceSnake(1, Vec2{199.0f, 0.0f}, 0.0f, 0);
+    world.PlaceSnake(1, Vec2{198.5f, 0.0f}, 0.0f, 0);
     world.Step(kExactStep);
-    TESSERA_CHECK(Alive(world, 1) && world.FindSnake(1)->head.x == 200.0f);
+    TESSERA_CHECK(Alive(world, 1) && world.FindSnake(1)->head.x == 199.5f);
     world.Step(kExactStep);
     TESSERA_CHECK(!Alive(world, 1));
     const auto death = TakeDeath(world, 1);
     TESSERA_CHECK(death.has_value() && death->cause == DeathCause::Border);
-    // The same on the other axis: a head that keeps z = 200 lives, one at z = 200.0625 does not.
+    // The same on the other axis: a head that keeps z = 199.5 lives, one at z = 199.5625 does not.
     World sideways(ExactRules(), 1);
-    sideways.PlaceSnake(1, Vec2{-100.0f, 200.0f}, 0.0f, 0);
-    sideways.PlaceSnake(2, Vec2{100.0f, 200.0625f}, 0.0f, 0);
+    sideways.PlaceSnake(1, Vec2{-100.0f, 199.5f}, 0.0f, 0);
+    sideways.PlaceSnake(2, Vec2{100.0f, 199.5625f}, 0.0f, 0);
     sideways.Step(kExactStep);
     TESSERA_CHECK(Alive(sideways, 1));
     TESSERA_CHECK(!Alive(sideways, 2));
