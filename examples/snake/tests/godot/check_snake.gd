@@ -241,6 +241,12 @@ func _check_scores_in_main() -> void:
 	main.last_score = 60
 	main.blip_scores = {3: 1024, 9: 12}
 	_check("a snake is as wide as its own score: yours from your head, the others from their blips, none from nothing", main.score_of(7) == 60 and main.score_of(3) == 1024 and main.score_of(9) == 12 and main.score_of(4) == 0, "%s %s %s %s" % [main.score_of(7), main.score_of(3), main.score_of(9), main.score_of(4)])
+	# The camera is as far away as the view of the snake says.
+	var window := Vector2(1152, 648)
+	main.own_view_scale = 1.0
+	var close_zoom: float = main.zoom_for_window(window)
+	main.own_view_scale = 1.5
+	_check("the camera moves away as the view of the snake widens", _near(close_zoom, 1152.0 / 46.0) and _near(main.zoom_for_window(window), close_zoom / 1.5), "%s then %s" % [close_zoom, main.zoom_for_window(window)])
 	main.free()
 
 

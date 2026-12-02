@@ -210,7 +210,12 @@ func _follow_own_head(delta: float) -> void:
 
 
 func _update_zoom() -> void:
-	camera.zoom = Vector2.ONE * SnakeLogic.zoom_for(get_viewport_rect().size, own_view_scale)
+	camera.zoom = Vector2.ONE * zoom_for_window(get_viewport_rect().size)
+
+
+# How many pixels are one meter in a window of this size, for the view the snake has now.
+func zoom_for_window(size: Vector2) -> float:
+	return SnakeLogic.zoom_for(size, own_view_scale)
 
 
 # The score of the snake of an owner, for how wide it is drawn: your own from your own head (without waiting for the
