@@ -42,6 +42,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   rest smoothed, your score and length, a leaderboard of the ten highest scores, a minimap of the whole world, and a screen
   where you type a name that the other players see and that is remembered. The code to reconnect on its own, copied from the demo, is there, and it has not been tried from end to end. See
   `examples/snake/README.md` for how to run a server and two clients.
+- The snake body follows the path of the head, one segment each meter of that path. Before, each segment followed the one in
+  front and stayed put when it was close, so a snake that kept turning in a tight circle piled its tail into a heap that never
+  moved again. In the Godot client, W, A, S, D and the arrow keys are directions on the screen (two together make a diagonal),
+  and the mouse steers when no key is down; the client turns the snake the short way towards the direction, with a small dead
+  zone, and sends the same one byte of input as before.
 - A fourth type in the snake schema, `blip`: one for each snake, always relevant (every player is sent every blip, wherever
   it is), with a position rounded to 4 m, the owner, the score and the name. The minimap and the leaderboard come from it. The
   name is sent in the bytes of the input of the player, after the turn, and travels as an integer of 60 bits (ten

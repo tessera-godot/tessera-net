@@ -18,6 +18,10 @@ const HALF_SIZE := 200.0
 # The most the server sends around the head of a player is 32 m; a window shows at most this much of the world.
 const VIEW_WIDTH := 46.0
 const VIEW_HEIGHT := 26.0
+# A head this many radians from where it should look goes straight (a tick turns it 0.1), and a pointer closer than
+# this many meters to the head asks for nothing.
+const TURN_DEAD_ZONE := 0.06
+const POINTER_MIN_DISTANCE := 0.5
 const LEADERBOARD_LINES := 10
 # A name is up to ten characters, from this alphabet. The position of a character plus one is its code, which has
 # to match examples/snake/rules/name.hpp.
@@ -63,11 +67,42 @@ static func predict(state: Dictionary, input: PackedByteArray, dt: float) -> Dic
 	return {"position": position, "heading": heading}
 
 
-# The first byte of an input for the keys that are down: 0xFF is left, 1 is right, anything else is straight.
-static func input_byte(left: bool, right: bool) -> int:
-	if left == right:
+# The direction on the screen that the keys ask for, as a vector on the ground (x to the right, z down the screen, which is
+# also the way the heading grows): W or up is -z, S or down is +z, A or left is -x, D or right is +x, and keys that
+# are down together add up (W and D make the diagonal). Keys that cancel give a zero vector.
+static func key_direction(up: bool, down: bool, left: bool, right: bool) -> Vector2:
+	var direction := Vector2.ZERO
+	if up:
+		direction.y -= 1.0
+	if down:
+		direction.y += 1.0
+	if left:
+		direction.x -= 1.0
+	if right:
+		direction.x += 1.0
+	return direction
+
+
+# The direction from the head to the pointer, both as points of the ground, or a zero vector when the pointer is
+# nearly on the head (there is no direction to ask for then).
+static func mouse_direction(head: Vector2, pointer: Vector2) -> Vector2:
+	var direction := pointer - head
+	return direction if direction.length() >= POINTER_MIN_DISTANCE else Vector2.ZERO
+
+
+# The first byte of an input that turns a snake looking along `heading` towards `direction` (a vector on the ground): 0xFF
+# is left, 1 is right, 0 is straight. The turn is the short way round, and a head that is within TURN_DEAD_ZONE radians of
+# the direction goes straight, so that it does not shake. Exactly the opposite direction can be reached either way, and it
+# is reached to the right. No direction means straight.
+static func steer_byte(heading: float, direction: Vector2) -> int:
+	if direction == Vector2.ZERO:
 		return 0
-	return 0xFF if left else 1
+	var difference := wrapf(direction.angle() - heading, -PI, PI)
+	if absf(difference) <= TURN_DEAD_ZONE:
+		return 0
+	if absf(difference) >= PI - 1e-4:
+		return 1
+	return 1 if difference > 0.0 else 0xFF
 
 
 # The input of one tick: the turn and, when there is a name to tell the server, the kind byte 1 and the characters.

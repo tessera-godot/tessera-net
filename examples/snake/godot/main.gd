@@ -30,6 +30,7 @@ var host := DEFAULT_HOST
 var port := DEFAULT_PORT
 var forced_turn := -1  # 0xFF, 0 or 1 when --turn= asks for a turn that never changes; -1 for the keys
 var show_stats := false
+var pointer_steers := false  # true after the pointer moved, until a key asks for a direction
 var left_on_purpose := false  # set when the game closes the connection itself: then it does not try to come back
 var attempt := 0  # how many tries in a row have been scheduled since the connection was last up
 var retry_at := -1  # when the next try is due, in milliseconds of Time.get_ticks_msec(); negative when none is waiting
@@ -132,7 +133,7 @@ func _process(delta: float) -> void:
 			print(stats_text())
 
 
-# Sends the keys as the first byte of an input, 30 times a second while connected, straight ahead included: the
+# Sends the turn as the first byte of an input, 30 times a second while connected, straight ahead included: the
 # prediction counts one step for each input, so the client sends one for every tick of the server. While the server
 # has not shown the name of the player on the blip, the name goes after the turn, in every input: an input can be
 # lost on the way.
@@ -145,10 +146,34 @@ func _send_input(delta: float) -> void:
 	input_clock = fmod(input_clock, 1.0 / SnakeLogic.TICK_RATE)
 	var turn := forced_turn
 	if turn < 0:
-		var left := Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)
-		var right := Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)
-		turn = SnakeLogic.input_byte(left, right)
+		turn = SnakeLogic.steer_byte(last_heading, _wanted_direction())
 	client.send_input(SnakeLogic.name_input(turn, "" if name_is_confirmed() else player_name_text))
+
+
+# Where the player wants the snake to go, as a direction on the ground. The keys come first: W, A, S and D (or the arrows)
+# are directions on the screen, whichever way the snake looks, and two of them together make a diagonal. With no key
+# down, the pointer decides if it has moved since the last key was pressed, and the snake goes towards it. Otherwise
+# nothing is asked for and the snake goes straight.
+func _wanted_direction() -> Vector2:
+	var up := Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)
+	var down := Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)
+	var left := Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)
+	var right := Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)
+	var from_keys := SnakeLogic.key_direction(up, down, left, right)
+	if from_keys != Vector2.ZERO:
+		return from_keys
+	if pointer_steers:
+		return SnakeLogic.mouse_direction(last_position, get_global_mouse_position())
+	return Vector2.ZERO
+
+
+# A moving pointer takes the steering, and a key that asks for a direction gives it back to the keys.
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		pointer_steers = true
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
+			pointer_steers = false
 
 
 # True once the blip of your own snake shows your name: then the server has it.

@@ -60,7 +60,21 @@ func _check_copied_numbers() -> void:
 
 
 func _check_steering() -> void:
-	_check("keys become input bytes", SnakeLogic.input_byte(true, false) == 0xFF and SnakeLogic.input_byte(false, true) == 1 and SnakeLogic.input_byte(false, false) == 0 and SnakeLogic.input_byte(true, true) == 0)
+	var k := SnakeLogic.key_direction
+	_check("each key is a direction on the screen", k.call(true, false, false, false) == Vector2(0, -1) and k.call(false, true, false, false) == Vector2(0, 1) and k.call(false, false, true, false) == Vector2(-1, 0) and k.call(false, false, false, true) == Vector2(1, 0))
+	_check("two keys make a diagonal and opposite keys cancel", k.call(true, false, false, true) == Vector2(1, -1) and k.call(false, true, true, false) == Vector2(-1, 1) and k.call(true, true, false, false) == Vector2.ZERO and k.call(false, false, false, false) == Vector2.ZERO)
+	var toward_up := SnakeLogic.steer_byte(0.0, Vector2(0, -1))
+	_check("a snake that looks right and is told up turns left", toward_up == 0xFF, str(toward_up))
+	_check("a snake that looks left and is told up turns right", SnakeLogic.steer_byte(PI, Vector2(0, -1)) == 1)
+	_check("a snake that looks down and is told left turns right", SnakeLogic.steer_byte(PI / 2.0, Vector2(-1, 0)) == 1 and SnakeLogic.steer_byte(PI / 2.0, Vector2(1, 0)) == 0xFF)
+	# What the turn does on the screen: left makes the heading smaller, the head goes up when it was told up.
+	var from_right := SnakeLogic.predict({"position": Vector3.ZERO, "heading": 0.0}, PackedByteArray([toward_up]), 1.0 / SnakeLogic.TICK_RATE)
+	var from_left := SnakeLogic.predict({"position": Vector3.ZERO, "heading": PI}, PackedByteArray([SnakeLogic.steer_byte(PI, Vector2(0, -1))]), 1.0 / SnakeLogic.TICK_RATE)
+	_check("the turn moves the head up on the screen, from either side", from_right["position"].z < 0.0 and from_left["position"].z < 0.0, "%s %s" % [from_right["position"], from_left["position"]])
+	_check("the short way round, across the wrap at pi", SnakeLogic.steer_byte(3.0, Vector2.from_angle(-3.0)) == 1 and SnakeLogic.steer_byte(-3.1, Vector2.from_angle(3.1)) == 0xFF)
+	_check("exactly the opposite direction is turned to the right, from any heading", SnakeLogic.steer_byte(0.0, Vector2(-1, 0)) == 1 and SnakeLogic.steer_byte(PI / 2.0, Vector2(0, -1)) == 1 and SnakeLogic.steer_byte(-PI / 2.0, Vector2(0, 1)) == 1)
+	_check("a head that is close enough to the direction goes straight", SnakeLogic.steer_byte(0.0, Vector2.from_angle(0.05)) == 0 and SnakeLogic.steer_byte(0.0, Vector2.from_angle(-0.05)) == 0 and SnakeLogic.steer_byte(0.0, Vector2.from_angle(0.08)) == 1 and SnakeLogic.steer_byte(0.0, Vector2.from_angle(-0.08)) == 0xFF and SnakeLogic.steer_byte(0.3, Vector2.ZERO) == 0)
+	_check("the pointer gives the direction from the head, and nothing when it is on the head", SnakeLogic.mouse_direction(Vector2(10, 10), Vector2(13, 14)) == Vector2(3, 4) and SnakeLogic.mouse_direction(Vector2(10, 10), Vector2(10.1, 10.1)) == Vector2.ZERO)
 
 
 func _check_prediction() -> void:

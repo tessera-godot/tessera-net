@@ -31,7 +31,7 @@ import run_godot_e2e as base  # noqa: E402
 RUN_LIMIT = 90.0
 SERVER_SECONDS = 30
 # A run with fewer `OK` lines than this has skipped checks, whatever it printed at the end. Raise it when checks are added.
-MIN_OK_CHECKS = 37
+MIN_OK_CHECKS = 46
 # The same for the `play` mode: connected, own head with the name and the prediction, and four checks of the turn.
 MIN_PLAY_CHECKS = 6
 # What the output of Godot must not have: a script error stops a check without counting as a failure, so the output

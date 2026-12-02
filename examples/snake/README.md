@@ -35,7 +35,10 @@ godot-cpp are the ones to change.
     & $godot --path examples/snake/godot --resolution 960x540 --position 0,40 -- --port=7777
     & $godot --path examples/snake/godot --resolution 960x540 --position 960,40 -- --port=7777
 
-A and D, or the left and right arrows, turn your snake. The client asks for a name when it starts and remembers it in
+W, A, S and D, or the arrow keys, are directions on the screen, whichever way the snake is looking: W is up, S is down, A is
+left and D is right, and two keys together make a diagonal. The snake turns the short way towards the direction you ask for, and
+a snake that is told to go back the way it came turns to its right. With no key down, move the mouse and the snake turns towards
+the pointer; press a direction key and the keys take over again. A snake that is asked for nothing goes straight. The client asks for a name when it starts and remembers it in
 `user://snake.cfg`, which two clients on one machine share; `--name=Ana` skips the screen and does not remember the name,
 so two clients can have two names. Other arguments: `--host=`, `--port=`, `--turn=left` or `--turn=right` (a turn that
 never changes, for trying things without a keyboard) and `--stats` (a line a second about the connection and the
