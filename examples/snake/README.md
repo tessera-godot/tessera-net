@@ -57,9 +57,9 @@ repository (`../../../build/...`). If you copy the project somewhere else, chang
 
 To tune the game, edit the numbers in `rules/rules.hpp` (speed, how fast a snake turns, how many points make a segment,
 how much food there is and its limit, how long a dead player waits) and build `snake_server` again. The client copies
-seven of them, because it has to guess the movement of your snake and draw each snake as wide as the server counts it:
-`speed`, `turn_rate`, `points_per_segment`, `max_segments`, `max_radius_scale`, `radius_full_score` and
-`max_view_scale`, at the top of `godot/snake_logic.gd`. Change those in both places; a test of the client reads them from
+ten of them, because it has to guess the movement of your snake, draw each snake as wide as the server counts it, and
+place the world on the minimap: `speed`, `turn_rate`, `points_per_segment`, `max_segments`, `max_radius_scale`,
+`radius_full_score`, `max_view_scale`, `segment_radius`, `head_radius` and `half_size`, at the top of `godot/snake_logic.gd`. Change those in both places; a test of the client reads them from
 `rules.hpp` and fails if they differ. The numbers of the rules do not change the schema, so the client does not need
 anything else. A change in `schema.json` is different: the build writes `godot/snake_schema.gd` again, commit it with the
 change, and let Godot read the project again (step 3).
@@ -75,7 +75,9 @@ A snake that has grown could see further, too, and `max_view_scale` is how much 
 by 39 m instead of 46 m by 26 m, by giving the server up to four places to look from around the head, and the camera
 would move away to match. It is 1, so that nobody sees further, because on the machine where we measured it the server's
 tick took longer than its time with many large snakes (the numbers and the command are in
-[the known gaps](../../docs/known-gaps.md)). To try it, set the same number in `rules.hpp` and in `snake_logic.gd`.
+[the known gaps](../../docs/known-gaps.md)). To try it, set the same number in `rules.hpp` and in `snake_logic.gd`. The rules refuse a number above 2: the four
+places that the server looks from cover a window up to twice the size of the camera's, and a larger one would have gaps in
+the middle.
 
 ## What is here
 
