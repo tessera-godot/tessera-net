@@ -16,7 +16,7 @@ const INTERPOLATION_SNAP_DISTANCE := 2.5
 const OWN_BODY_LAGS := false
 
 var client := TesseraClient.new()
-var ping := PingTracker.new()  # how long the server takes to use an input of ours, as the head says
+var ping := PingTracker.new()  # the full round trip of our inputs, as the head says (see _read_ack)
 var state := SnakeLogic.State.MENU
 var entities := {}  # entity id -> {"kind": SnakeLogic.KIND_*, "owner": int}
 var blips := {}  # owner_id -> entity id of its blip, one for each snake that is alive
@@ -158,8 +158,9 @@ func _send_input(delta: float) -> void:
 
 
 # The server writes on the head of each player the number of the input it last used (see Game::AckOf), so the round trip
-# of an input is the time from sending it to reading its number there. It includes the wait for the next tick of the
-# server, up to 33 ms. Nothing can be read while there is no head, so then nothing waits.
+# of an input is the time from sending it to reading its number there. Besides the network both ways it includes up to two
+# ticks of the server (33 to 66 ms at 30 Hz): the wait for the tick that uses the input, and the one before that. Nothing
+# can be read while there is no head, so then nothing waits.
 func _read_ack(now: int) -> void:
 	if own_head < 0:
 		return

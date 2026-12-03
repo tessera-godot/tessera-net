@@ -296,6 +296,19 @@ func _check_ping() -> void:
 	var refused := PingTracker.new()
 	refused.sent(0, 5)
 	refused.sent(-3, 5)
+	# The ack that was read last is not measured again, even when an input with the same ack is still waiting
+	# (the numbers go round: 256 has the ack of 1).
+	var again := PingTracker.new()
+	again.sent(1, 0)
+	_check("the first ack is measured", again.acked(1, 40) == 40)
+	for sequence in range(2, 257):
+		again.sent(sequence, 100)
+	_check("the same ack read again measures nothing even when an input with that ack waits", again.acked(1, 200) == -1 and again.count() == 1)
+	# The oldest input goes when more than 300 wait, and the newest stay: 301 inputs at their own number in ms.
+	var evicting := PingTracker.new()
+	for sequence in range(1, 302):
+		evicting.sent(sequence, sequence)
+	_check("when more than 300 wait the oldest goes and the newest is measured", evicting.acked(SnakeLogic.ack_of(301), 400) == 99 and evicting.pending_count() == 0, "%d" % evicting.acked(SnakeLogic.ack_of(301), 400))
 	_check("an input number below 1 is not kept", refused.pending_count() == 0 and refused.acked(1, 10) == -1 and refused.acked(0, 10) == -1)
 	# clear_pending keeps what was measured and the lost; reset keeps nothing, and the ack that was the last measures again.
 	var kept_track := PingTracker.new()
@@ -327,7 +340,7 @@ func _check_stats_line() -> void:
 	fields["ping"] = {"samples": 0, "avg": -1.0, "worst": -1, "lost": 0}
 	_check("with no samples the ping group says so", SnakeLogic.stats_line(fields).contains(" | ping -- ms (no samples yet) | smoothing "), SnakeLogic.stats_line(fields))
 	var empty := SnakeLogic.stats_line({})
-	_check("an empty dictionary gives a line of zeros, not an error", empty.begins_with("stats: ") and empty.contains("heads 0, segments 0, food 0, blips 0") and empty.contains("ping -- ms (no samples yet)") and empty.contains("stalls 0, gap_holds 0, resyncs 0, lag 0.0 ticks") and empty.contains("reconciliations 0, snaps 0"), empty)
+	_check("an empty dictionary gives a line of zeros, not an error", empty.begins_with("stats: ") and empty.contains("heads 0, segments 0, food 0, blips 0, own head -1") and empty.contains("ping -- ms (no samples yet)") and empty.contains("stalls 0, gap_holds 0, resyncs 0, lag 0.0 ticks") and empty.contains("reconciliations 0, snaps 0"), empty)
 	_check("the line has three separators and one row", line.count(" | ") == 3 and not line.contains("\n") and empty.count(" | ") == 3 and not empty.contains("\n"))
 
 
@@ -343,7 +356,7 @@ func _check_ping_in_main() -> void:
 		main.note_input_sent(5, 1000)
 		main.note_ack(SnakeLogic.ack_of(5), 1050)
 		_check("an input that went out at 1000 ms and was acked at 1050 ms is a round trip of 50 ms", main.ping.count() == 1 and _near(main.ping.average_ms(), 50.0), "%d samples, average %s" % [main.ping.count(), main.ping.average_ms()])
-		_check("the statistics show the round trip", main.stats_text().contains("ping avg 50 ms, worst 50 ms, lost 0 (1 samples)"), main.stats_text())
+		_check("the statistics show the round trip", main.stats_text().contains("ping avg 50 ms, worst 50 ms, lost 0 (1 sample)"), main.stats_text())
 		main._forget_entities()
 		_check("a lost connection forgets the round trips", main.ping.count() == 0)
 	main.free()
