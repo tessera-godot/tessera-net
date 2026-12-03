@@ -4,8 +4,8 @@
     python -I run_snake_stop.py <snake_server> [--sigint]
 
 The signal is SIGTERM on Linux (SIGINT with --sigint) and Ctrl+Break on Windows. The server must exit with code 0 within
-a few seconds and print no error. The server is started with --stop-after, so if it ignores the signal it still ends by
-itself: this script never kills it.
+a few seconds, print no error, and say that it stopped. The server is started with --stop-after, so if it ignores the
+signal it still ends by itself: this script never kills it.
 """
 
 import queue
@@ -16,6 +16,8 @@ import threading
 import time
 
 READY_LINE = "listening on port"
+STOPPED_LINE = "stopped"  # the last line of a server that shut down by itself, not one that was cut short
+SETTLE_S = 0.3  # lets the loop of ticks start, so that the signal also arrives while it runs
 START_TIMEOUT_S = 10.0
 STOP_TIMEOUT_S = 3.0
 SAFETY_STOP_AFTER_S = 30
@@ -76,6 +78,7 @@ def main(argv: list) -> int:
         print("\n".join(output))
         return 1
 
+    time.sleep(SETTLE_S)
     sent_at = time.monotonic()
     process.send_signal(stop_signal)
     try:
@@ -101,6 +104,10 @@ def main(argv: list) -> int:
         return 1
     if any("error" in line.lower() for line in output):
         print("FAIL the server printed an error")
+        print("\n".join(output))
+        return 1
+    if not any(line.endswith(STOPPED_LINE) for line in output):
+        print(f"FAIL the server did not print '{STOPPED_LINE}': it did not shut down on its own")
         print("\n".join(output))
         return 1
     print(f"OK stopped in {elapsed:.2f} s")
