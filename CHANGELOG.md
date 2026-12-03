@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+- The snake client shows the other snakes 4 ticks (about 133 ms) in the past instead of 2, so that a pause or jitter of the
+  network of up to about 100 ms does not leave the smoothing without a state. Only the client changed: the server and the schema
+  are the same.
+
 ### Added
 - The head of a snake in `examples/snake` has a new property, `ack`: the server writes on it the number of the last input it
   used for that player, and the client reads it back to measure the round trip of its inputs. The client shows the average and

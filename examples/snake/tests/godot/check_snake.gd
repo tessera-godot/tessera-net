@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_check_stats_line()
 	_check_ping_in_main()
 	_check_blip_without_a_name()
+	_check_interpolation_delay()
 	_check_scene()
 	_check_scores_in_main()
 	await _check_screens()
@@ -371,6 +372,14 @@ func _check_blip_without_a_name() -> void:
 	var line: String = main.stats_text()
 	_check("the line of statistics does not fail when the blip of the player has no name", line.begins_with("stats: ") and line.contains("name ,"), line)
 	_check("the name of the player is not confirmed while the blip has none", not main.name_is_confirmed())
+	main.free()
+
+
+func _check_interpolation_delay() -> void:
+	# The others are shown 4 ticks (about 133 ms) in the past, so that a pause or jitter of the network of up to about
+	# 100 ms does not leave the smoothing without a state to move towards.
+	var main := (load("res://main.tscn") as PackedScene).instantiate()
+	_check("the other snakes are shown 4 ticks in the past", main.INTERPOLATION_DELAY_TICKS == 4, str(main.INTERPOLATION_DELAY_TICKS))
 	main.free()
 
 

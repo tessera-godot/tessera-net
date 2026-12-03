@@ -8,11 +8,12 @@ extends Node2D
 const DEFAULT_HOST := "127.0.0.1"
 const DEFAULT_PORT := 7777
 # The server runs at 30 ticks a second. Everything but your own head is shown this many ticks behind the newest
-# state, so that there are two states to move between: 2 ticks is about 66 ms.
-const INTERPOLATION_DELAY_TICKS := 2
+# state, so that there are states to move between: 4 ticks is about 133 ms. That covers a pause or jitter of the
+# network of up to about 100 ms, and the others are shown that much further in the past.
+const INTERPOLATION_DELAY_TICKS := 4
 const INTERPOLATION_SNAP_DISTANCE := 2.5
 # True to show your own body at the last state of the server (it is a tick or two behind your head, which is
-# predicted), false to show it smoothed like the others (about 66 ms behind).
+# predicted), false to show it smoothed like the others (about 133 ms behind).
 const OWN_BODY_LAGS := false
 
 var client := TesseraClient.new()

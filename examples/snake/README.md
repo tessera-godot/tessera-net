@@ -94,7 +94,9 @@ shape of it:
   is no ping until there is a head to read it from. Because the schema has this property, the client and the server have to be built
   from the same version of the example: a server that was built before it refuses a client that was built after it, and the other way round.
 - **smoothing** is about the other snakes, which are drawn a few ticks in the past and blended between two states of the
-  server. `lag` is how many ticks behind the newest state they are. `stalls` counts the times the client had to wait for a state
+  server, 4 ticks (about 133 ms) behind the newest one: that covers pauses and jitter of the network of up to about 100 ms, and
+  the price is that the others are shown 133 ms in the past (your own head is still predicted, so it answers at once). `lag` is how many
+  ticks behind the newest state they are. `stalls` counts the times the client had to wait for a state
   that had not arrived, `gap_holds` the times two states were too far apart in time to be blended, and `resyncs` the times it jumped
   forward to catch up. The meaning of each is in [the networking reference](../../docs/reference/networking.md).
 - **prediction** is about your own snake, which moves at once and is corrected: `last_error` is the size of the last correction in
