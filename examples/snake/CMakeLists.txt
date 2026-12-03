@@ -117,6 +117,18 @@ if(SNAKE_WITH_ENET)
     target_link_libraries(snake_terminal PRIVATE snake_rules snake_schema tessera_net_enet)
     snake_warnings(snake_terminal)
 
+    # A test that runs the server and sends it a stop signal (SIGTERM on Linux, Ctrl+Break on Windows): it has to leave
+    # with code 0 within a few seconds. A server that ignores the signal still ends by itself, a little later. It is a
+    # Python script, so a machine without Python builds the server and skips the test.
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_FOUND)
+        add_test(NAME snake_server_stops_on_signal
+                 COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_LIST_DIR}/tests/run_snake_stop.py $<TARGET_FILE:snake_server>)
+        set_tests_properties(snake_server_stops_on_signal PROPERTIES TIMEOUT 60)
+    else()
+        message(STATUS "Python 3 was not found: the test that stops snake_server with a signal is not registered")
+    endif()
+
     # A test that plays the game: the Godot client in a headless Godot, against snake_server. It needs a Godot that
     # can run without a window and the folder where this repository's extension was built (its library and its
     # .gdextension file), so it is registered only when both are given.
