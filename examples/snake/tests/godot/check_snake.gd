@@ -25,6 +25,7 @@ func _initialize() -> void:
 	_check_ping()
 	_check_stats_line()
 	_check_ping_in_main()
+	_check_blip_without_a_name()
 	_check_scene()
 	_check_scores_in_main()
 	await _check_screens()
@@ -359,6 +360,17 @@ func _check_ping_in_main() -> void:
 		_check("the statistics show the round trip", main.stats_text().contains("ping avg 50 ms, worst 50 ms, lost 0 (1 sample)"), main.stats_text())
 		main._forget_entities()
 		_check("a lost connection forgets the round trips", main.ping.count() == 0)
+	main.free()
+
+
+func _check_blip_without_a_name() -> void:
+	# The blip of your snake can be gone, or have no value yet, while the screen asks for the line: the property is
+	# null then, and neither the line nor the check of the name may fail. No blip with this id exists here.
+	var main := (load("res://main.tscn") as PackedScene).instantiate()
+	main.own_blip = 123456
+	var line: String = main.stats_text()
+	_check("the line of statistics does not fail when the blip of the player has no name", line.begins_with("stats: ") and line.contains("name ,"), line)
+	_check("the name of the player is not confirmed while the blip has none", not main.name_is_confirmed())
 	main.free()
 
 

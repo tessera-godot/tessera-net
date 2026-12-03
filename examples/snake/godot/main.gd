@@ -449,7 +449,10 @@ func stats_text() -> String:
 	var counts := counts_by_kind()
 	var shown_name := ""
 	if own_blip >= 0:
-		shown_name = SnakeLogic.decode_name(int(client.get_property(own_blip, "name")))
+		# The property is null when the blip is gone or has no value yet.
+		var code = client.get_property(own_blip, "name")
+		if code != null:
+			shown_name = SnakeLogic.decode_name(int(code))
 	return SnakeLogic.stats_line({
 		"state": state_name(), "heads": counts[SnakeLogic.KIND_HEAD], "segments": counts[SnakeLogic.KIND_SEGMENT],
 		"food": counts[SnakeLogic.KIND_FOOD], "blips": counts[SnakeLogic.KIND_BLIP], "own_head": own_head,
