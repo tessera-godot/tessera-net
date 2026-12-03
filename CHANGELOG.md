@@ -211,7 +211,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - A Dockerfile and a Compose file for the snake server, in `examples/snake/deploy`, and a section of the example's README
   that says how to run it with Docker or Coolify (the server has no authentication and no encryption, and the README says
   so). The image is built from the source and runs as a user without privileges; it was built and run in Docker on Windows,
-  and it has not been run on Coolify yet.
+  and it has not been run on Coolify yet. The port on the host is `SNAKE_HOST_PORT` (7777 if it is not set), for a host where
+  7777 is taken, and the steps for Coolify use `/examples/snake/deploy` as the base directory, which is where Coolify resolves
+  the paths of the Compose file from. The image was built on Coolify; a game against it from outside has not been checked.
 - `snake_server` now stops on SIGTERM and SIGINT (Linux) and on Ctrl+C and Ctrl+Break (Windows), after the tick in progress
   and with code 0. Before, it was ended by the system, and as the main process of a container it ignored the SIGTERM of
   `docker stop` until Docker killed it. The test `snake_server_stops_on_signal` runs the server and sends it the signal

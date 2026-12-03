@@ -161,21 +161,24 @@ The speed of the game and the rules are not settings: they are numbers in `rules
 Godot client copies some of them. A value the server refuses (a port of `abc`, say) makes it print the name of the setting and
 exit with code 2, and a Compose service then restarts over and over, so look at the logs if it does not come up.
 
-**With Compose, or Coolify.** `deploy/docker-compose.yml` has one service that publishes `7777/udp` straight on the host, runs
+**With Compose, or Coolify.** `deploy/docker-compose.yml` has one service that publishes `7777/udp` straight on the host (set
+`SNAKE_HOST_PORT` to publish another port, for a host where 7777 is taken), runs
 as a user without privileges on a read-only file system, and restarts by itself if the server exits. The reverse proxy of Coolify
 is set up for HTTP by default, so the service has no domain and no proxy settings. On a machine with Docker Compose:
 
     docker compose -f examples/snake/deploy/docker-compose.yml up --build -d
 
-In Coolify the steps we expect to work are these (we have not tried them):
+In Coolify the steps are these. The image builds there with them; we have not yet checked a game from outside:
 
 1. Add a new resource from the repository (public or private) and choose the Docker Compose build pack.
-2. Set the base directory to `/` and the Docker Compose location to `/examples/snake/deploy/docker-compose.yml`. The build needs
-   the whole repository, and the Compose file finds it two folders above its own.
-3. Do not give the service a domain. Deploy, and look in the logs for `listening on port 7777`.
+2. Set the base directory to `/examples/snake/deploy` and the Docker Compose location to `/docker-compose.yml`. Coolify runs
+   Compose from the base directory and resolves the paths in the file from there, so the build context of the Compose file
+   (two folders up) is the whole repository, which the build needs.
+3. Do not give the service a domain. If 7777 is taken on the host, add the variable `SNAKE_HOST_PORT` with another port.
+   Deploy, and look in the logs for `listening on port 7777` (the port inside the container).
 
 If Coolify does not find the repository that way, the other route is the Dockerfile build pack: the Dockerfile at
-`/examples/snake/deploy/Dockerfile`, base directory `/`, and `7777:7777/udp` in the ports mappings.
+`/examples/snake/deploy/Dockerfile`, base directory `/`, and `7777:7777/udp` in the ports mappings. We have not tried this route.
 
 **The firewall** has to let `7777/udp` through in two places: the firewall of the server (`sudo ufw allow 7777/udp`, or what
 your system uses) and, with many hosting providers, the firewall or security group in the provider's own panel, which blocks
