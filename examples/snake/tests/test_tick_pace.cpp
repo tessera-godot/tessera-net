@@ -95,12 +95,26 @@ TESSERA_TEST(the_next_window_starts_clean) {
     next = Run(pace, next, 31);
     const std::optional<std::string> second = pace.TakeLine(At(next + 1'000'000), seconds(1));
     TESSERA_CHECK(second.has_value());
-    TESSERA_CHECK(second.value_or("") == "pace tps=30.00 worst_gap_ms=90.0 worst_sim_ms=1.0 late=1");
+    // 31 gaps (the one at the turn and 30 steady ones) in 90000 + 30 * 33333 = 1089990 us: 28.44 a second.
+    TESSERA_CHECK(second.value_or("") == "pace tps=28.44 worst_gap_ms=90.0 worst_sim_ms=1.0 late=1");
     // The third has nothing to carry over: the worst gap and the late ones are its own.
     next = Run(pace, next, 31);
     const std::optional<std::string> third = pace.TakeLine(At(next + 2'000'000), seconds(1));
     TESSERA_CHECK(third.has_value());
     TESSERA_CHECK(third.value_or("") == "pace tps=30.00 worst_gap_ms=33.3 worst_sim_ms=1.0 late=0");
+}
+
+TESSERA_TEST(a_stall_at_a_window_turn_lowers_the_rate) {
+    TickPace pace(1.0 / 30.0);
+    int64_t next = Run(pace, 0, 31);
+    TESSERA_CHECK(pace.TakeLine(At(1'000'000), seconds(1)).has_value());
+    // The server stops for 2 s between the last tick of the window and the first of the next. Those 2 s are
+    // part of the second window: 31 gaps in 2000000 + 30 * 33333 = 2999990 us, 10.33 a second, not 30.
+    next += 2'000'000 - kTick;
+    next = Run(pace, next, 31);
+    const std::optional<std::string> line = pace.TakeLine(At(next + 1'000'000), seconds(1));
+    TESSERA_CHECK(line.has_value());
+    TESSERA_CHECK(line.value_or("") == "pace tps=10.33 worst_gap_ms=2000.0 worst_sim_ms=1.0 late=1");
 }
 
 TESSERA_TEST(slow_simulation_shows) {
