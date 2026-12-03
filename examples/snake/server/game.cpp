@@ -168,6 +168,8 @@ void Game::OnTick(double dt_seconds) {
             world_->RemovePlayer(command.player);
             turns_.erase(command.player);
             names_.erase(command.player);
+            incoming_acks_.erase(command.player);
+            acks_.erase(command.player);
         }
     }
     commands_.clear();
@@ -176,6 +178,10 @@ void Game::OnTick(double dt_seconds) {
         world_->SetTurn(player, turn);
     }
     turns_.clear();
+    for (const auto& [player, ack] : incoming_acks_) {
+        acks_[player] = ack;
+    }
+    incoming_acks_.clear();
     // 3. The rules.
     world_->Step(dt_seconds);
     // 4 and 5. The entities follow the world.
@@ -201,7 +207,11 @@ void Game::OnPlayerDisconnected(tessera::net::ConnectionId player) {
     commands_.push_back(Command{Command::Kind::Leave, player});
 }
 
-void Game::OnPlayerInput(tessera::net::ConnectionId player, uint32_t, std::span<const uint8_t> bytes) {
+void Game::OnPlayerInput(tessera::net::ConnectionId player, uint32_t sequence,
+                         std::span<const uint8_t> bytes) {
+    // The host calls this once for each new input, in order: the head tells the client which one was the
+    // last, whatever the bytes say.
+    incoming_acks_[player] = AckOf(sequence);
     // The bytes come from the client: an input that says nothing is ignored, and any other first byte is a
     // turn...
     if (const std::optional<Turn> turn = TurnFromInput(bytes)) {
@@ -258,6 +268,8 @@ void Game::CreateEntities(PlayerId player) {
     head.heading[created.head.where.slot] = snake->heading;
     head.owner[created.head.where.slot] = static_cast<uint16_t>(player);
     head.score[created.head.where.slot] = static_cast<uint16_t>(snake->score);
+    // A snake that is born again keeps the number of the last input of its player.
+    head.ack[created.head.where.slot] = AckFor(player);
     CreateBlip(player, *snake, created);
     entities_.emplace(player, std::move(created));
     // The segments come in UpdateEntities, which makes as many as the body has.
@@ -341,12 +353,14 @@ void Game::UpdateEntities() {
         auto& head = heads_->Columns(entities.head.where.page);
         const uint32_t slot = entities.head.where.slot;
         const uint16_t score = static_cast<uint16_t>(snake->score);
+        const uint8_t ack = AckFor(player);
         if (head.position_x[slot] != snake->head.x || head.position_z[slot] != snake->head.z ||
-            head.heading[slot] != snake->heading || head.score[slot] != score) {
+            head.heading[slot] != snake->heading || head.score[slot] != score || head.ack[slot] != ack) {
             head.position_x[slot] = snake->head.x;
             head.position_z[slot] = snake->head.z;
             head.heading[slot] = snake->heading;
             head.score[slot] = score;
+            head.ack[slot] = ack;
             heads_->MarkDirty(entities.head.id);
             moves_.push_back(tessera::net::PendingMove{entities.head.id, snake->head.x, 0.0f, snake->head.z});
         }
@@ -402,6 +416,11 @@ void Game::UpdateEntities() {
     context_->grid.ApplyMoves(moves_);
 }
 
+uint8_t Game::AckFor(PlayerId player) const {
+    const auto found = acks_.find(player);
+    return found == acks_.end() ? uint8_t{0} : found->second;
+}
+
 std::size_t Game::HeadEntityCount() const noexcept {
     return heads_ ? heads_->AliveCount() : 0;
 }
@@ -442,7 +461,7 @@ bool Game::EntitiesMatchWorld() const {
         const auto& head = heads_->Columns(found->second.head.where.page);
         const uint32_t slot = found->second.head.where.slot;
         if (head.position_x[slot] != snake->head.x || head.position_z[slot] != snake->head.z ||
-            head.owner[slot] != player || head.score[slot] != snake->score) {
+            head.owner[slot] != player || head.score[slot] != snake->score || head.ack[slot] != AckFor(player)) {
             return false;
         }
         // ...and one blip, at the rounded place, with the score and the name of the player.

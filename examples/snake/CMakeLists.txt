@@ -89,6 +89,7 @@ snake_warnings(snake_game)
 
 # The server tests: the game on a simulated network, with simulated players.
 add_executable(snake_server_tests
+               tests/test_game_ack.cpp
                tests/test_game_basics.cpp
                tests/test_game_blips.cpp
                tests/test_game_cycles.cpp

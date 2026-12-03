@@ -9,7 +9,8 @@
         {"name": "position", "kind": "position", "step": 0.05, "range": 256.0, "note": "In meters."},
         {"name": "heading", "kind": "angle", "bits": 10, "note": "Radians."},
         {"name": "owner", "kind": "integer", "min": 0, "max": 65535, "signed": false},
-        {"name": "score", "kind": "integer", "min": 0, "max": 65535, "signed": false}
+        {"name": "score", "kind": "integer", "min": 0, "max": 65535, "signed": false},
+        {"name": "ack", "kind": "integer", "min": 0, "max": 255, "signed": false, "note": "The input the server last used for this player (see Game::AckOf), 0 before the first."}
       ]
     },
     {
