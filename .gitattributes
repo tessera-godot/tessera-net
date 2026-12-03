@@ -10,3 +10,4 @@ examples/snake/godot/*.gd text eol=lf
 examples/snake/godot/*.tscn text eol=lf
 examples/snake/godot/*.godot text eol=lf
 examples/snake/godot/*.gdextension text eol=lf
+examples/snake/deploy/Dockerfile* text eol=lf

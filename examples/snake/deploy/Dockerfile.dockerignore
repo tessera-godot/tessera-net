@@ -1,0 +1,19 @@
+# Keeps the build context small: the build needs core, server, schema, tests and the snake example, and nothing else.
+.git
+.github
+.superpowers
+.vs
+.vscode
+build
+**/build
+out
+**/.godot
+**/.import
+docs
+extension
+addons
+examples/godot-client-demo
+examples/game-schema
+**/*.env
+**/.secrets
+engine
