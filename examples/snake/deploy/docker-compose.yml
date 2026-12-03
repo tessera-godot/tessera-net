@@ -13,9 +13,10 @@ services:
       dockerfile: examples/snake/deploy/Dockerfile
     restart: unless-stopped
     ports:
-      # The /udp matters: without it Docker publishes TCP and nobody can connect. To use another port, change both
-      # numbers here and SNAKE_PORT below.
-      - "7777:7777/udp"
+      # The /udp matters: without it Docker publishes TCP and nobody can connect. The port on the host is
+      # SNAKE_HOST_PORT (7777 when it is not set), for a host where 7777 is taken; the port inside the container stays
+      # SNAKE_PORT, below.
+      - "${SNAKE_HOST_PORT:-7777}:7777/udp"
     environment:
       SNAKE_PORT: "7777"
       SNAKE_MAX_PLAYERS: "${SNAKE_MAX_PLAYERS:-128}"
