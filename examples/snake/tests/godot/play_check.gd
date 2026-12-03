@@ -77,6 +77,13 @@ func _process(_delta: float) -> bool:
 				_check("the prediction never had to snap", stats["snaps"] == 0, str(stats["snaps"]))
 				_check("the prediction stayed close to the server", error_sum / maxf(error_count, 1) < 0.12, "%.3f m" % (error_sum / maxf(error_count, 1)))
 				_check("the head is still alive", main.own_head >= 0 and main.state == SnakeLogic.State.ALIVE)
+				var tracker = main.get("ping")
+				var measured: bool = tracker != null and tracker.count() > 0
+				var smoothing: Dictionary = main.client.get_interpolation_stats()
+				if measured:
+					print("ping avg %.1f ms, worst %d ms, lost %d, %d samples, stalls %d, gap_holds %d, resyncs %d" % [tracker.average_ms(), tracker.worst_ms(), tracker.lost, tracker.count(), smoothing["stalls"], smoothing["gap_holds"], smoothing["resyncs"]])
+				_check("the client measured a ping", measured, "no tracker or no samples")
+				_check("the ping is a few milliseconds on this machine", measured and tracker.average_ms() < 150.0 and tracker.lost == 0, "average %s, lost %s" % [tracker.average_ms() if measured else "none", tracker.lost if measured else "none"])
 				var head_score = main.client.get_property(main.own_head, "score") if main.own_head >= 0 else null
 				_check("the score that sizes your snake is the one of its head, and the camera looks at the world", head_score != null and main.score_of(main.own_owner) == int(head_score) and main.camera.zoom.x > 0.0, "score_of %s, head %s, zoom %s" % [main.score_of(main.own_owner), head_score, main.camera.zoom])
 				_finish()

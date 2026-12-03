@@ -24,6 +24,7 @@ func _initialize() -> void:
 	_check_reconnection()
 	_check_ping()
 	_check_stats_line()
+	_check_ping_in_main()
 	_check_scene()
 	_check_scores_in_main()
 	await _check_screens()
@@ -328,6 +329,24 @@ func _check_stats_line() -> void:
 	var empty := SnakeLogic.stats_line({})
 	_check("an empty dictionary gives a line of zeros, not an error", empty.begins_with("stats: ") and empty.contains("heads 0, segments 0, food 0, blips 0") and empty.contains("ping -- ms (no samples yet)") and empty.contains("stalls 0, gap_holds 0, resyncs 0, lag 0.0 ticks") and empty.contains("reconciliations 0, snaps 0"), empty)
 	_check("the line has three separators and one row", line.count(" | ") == 3 and not line.contains("\n") and empty.count(" | ") == 3 and not empty.contains("\n"))
+
+
+func _check_ping_in_main() -> void:
+	# main.gd is not in the tree here, so nothing connects: the times are given, no clock is read.
+	var main := (load("res://main.tscn") as PackedScene).instantiate()
+	var tracker = main.get("ping")
+	var wired: bool = tracker is PingTracker and main.has_method("note_input_sent") and main.has_method("note_ack")
+	_check("main keeps a tracker of the round trips and can be told when an input went out and which ack was read", wired)
+	if wired:
+		var line: String = main.stats_text()
+		_check("the statistics of a client that has not connected say there are no samples, and show the smoothing and the prediction", line.contains("ping -- ms (no samples yet)") and line.contains("smoothing stalls") and line.contains("prediction "), line)
+		main.note_input_sent(5, 1000)
+		main.note_ack(SnakeLogic.ack_of(5), 1050)
+		_check("an input that went out at 1000 ms and was acked at 1050 ms is a round trip of 50 ms", main.ping.count() == 1 and _near(main.ping.average_ms(), 50.0), "%d samples, average %s" % [main.ping.count(), main.ping.average_ms()])
+		_check("the statistics show the round trip", main.stats_text().contains("ping avg 50 ms, worst 50 ms, lost 0 (1 samples)"), main.stats_text())
+		main._forget_entities()
+		_check("a lost connection forgets the round trips", main.ping.count() == 0)
+	main.free()
 
 
 func _check_scene() -> void:
