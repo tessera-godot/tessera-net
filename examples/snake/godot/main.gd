@@ -25,6 +25,8 @@ var own_owner := -1  # the number the server gave this connection, once connecte
 var last_score := 0  # the score of the last snake of yours, for the screen of the death
 var last_position := Vector2.ZERO  # where the head of your snake was last seen
 var last_heading := 0.0
+var own_view_scale := 1.0  # how many times the window of the camera the view is, on its way to what the snake has earned
+var blip_scores := {}  # owner_id -> the score on its blip, for every snake that is alive, read again each frame
 var player_name_text := ""
 var host := DEFAULT_HOST
 var port := DEFAULT_PORT
@@ -123,8 +125,9 @@ func _process(delta: float) -> void:
 	if SnakeLogic.retry_is_due(retry_at, now):
 		retry_at = -1
 		_try_to_connect()
+	_refresh_blip_scores()
 	_send_input(delta)
-	_follow_own_head()
+	_follow_own_head(delta)
 	_update_connection_line()
 	if show_stats:
 		stats_clock += delta
@@ -185,7 +188,7 @@ func name_is_confirmed() -> bool:
 
 
 # The head of the snake is where the camera looks, and the score and the place are kept for the screen of the death.
-func _follow_own_head() -> void:
+func _follow_own_head(delta: float) -> void:
 	if own_head >= 0:
 		var where = shown_position(own_head)
 		if where != null:
@@ -197,10 +200,38 @@ func _follow_own_head() -> void:
 		if score != null:
 			last_score = int(score)
 	camera.position = last_position
+	# The camera widens as the snake grows, slowly, because the server sends what is further out a moment later, and it
+	# narrows at once. Without a snake it is the plain window.
+	var wanted := SnakeLogic.view_scale(last_score) if own_head >= 0 else 1.0
+	var eased := SnakeLogic.ease_view_scale(own_view_scale, wanted, delta)
+	if eased != own_view_scale:
+		own_view_scale = eased
+		_update_zoom()
 
 
 func _update_zoom() -> void:
-	camera.zoom = Vector2.ONE * SnakeLogic.zoom_for(get_viewport_rect().size)
+	camera.zoom = Vector2.ONE * zoom_for_window(get_viewport_rect().size)
+
+
+# How many pixels are one meter in a window of this size, for the view the snake has now.
+func zoom_for_window(size: Vector2) -> float:
+	return SnakeLogic.zoom_for(size, own_view_scale)
+
+
+# The score of the snake of an owner, for how wide it is drawn: your own from your own head (without waiting for the
+# blip), the others from their blips, which every client has wherever the snake is, and 0 for one that is not known.
+func score_of(owner_id: int) -> int:
+	if owner_id == own_owner:
+		return last_score
+	return int(blip_scores.get(owner_id, 0))
+
+
+func _refresh_blip_scores() -> void:
+	blip_scores.clear()
+	for owner_id in blips:
+		var score = client.get_property(blips[owner_id], "score")
+		if score != null:
+			blip_scores[owner_id] = int(score)
 
 
 # Where an entity is drawn, in meters (x and z of the world): your own head where the prediction says, the rest
@@ -300,6 +331,7 @@ func _on_rejected(reason: String) -> void:
 func _forget_entities() -> void:
 	entities.clear()
 	blips.clear()
+	blip_scores.clear()
 	own_head = -1
 	own_blip = -1
 	if state != SnakeLogic.State.MENU:

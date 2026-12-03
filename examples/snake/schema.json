@@ -27,7 +27,8 @@
       "note": "Something to eat, worth some points.",
       "properties": [
         {"name": "position", "kind": "position", "step": 0.05, "range": 256.0},
-        {"name": "value", "kind": "integer", "min": 1, "max": 4095, "signed": false, "note": "Points."}
+        {"name": "value", "kind": "integer", "min": 1, "max": 4095, "signed": false, "note": "Points."},
+        {"name": "dropped_by", "kind": "integer", "min": 0, "max": 65536, "signed": false, "note": "0 for ordinary food, otherwise the number of the snake that left it, plus one."}
       ]
     },
     {

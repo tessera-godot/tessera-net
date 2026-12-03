@@ -63,6 +63,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `docs/known-gaps.md`: what we found missing or awkward while writing the game, and a short table of what it costs. The guide
   "Describe your entities once" has a new section on a game with several kinds of entity, and its notes on the server, ENet
   and the sanitizers were corrected.
+- The snakes of the snake example grow. The head and the body get wider as the score goes up, from 0.5 m to 2 m (the
+  radius follows the square root of the score, up to `Rules::radius_full_score`, 1024 points), and the radius of each snake is
+  what counts for a head that runs into a body, for two heads that meet, for a head that reaches a piece of food, for the wall
+  of the world (the edge of the head, not its middle) and for how far from the others a new snake appears. The spacing between
+  segments is still 1 m, so the body, the trail and what is sent for the segments are as they were. The Godot client works the
+  radius out from the score (its own from its head, the others from their blips) and draws it.
+- The food that a dead snake leaves stands out for `Rules::dropped_food_ticks` (600, twenty seconds): the schema has a new
+  property on `food`, `dropped_by` (0 for ordinary food, otherwise the number of the snake plus one), the server writes it and
+  clears it when the time is up (the same entity, the same points, in the same place), and the client draws the piece bigger, with a
+  stronger light and in the color of that snake.
+- `Game::ObserversFor` and `Rules::max_view_scale`: a snake that has grown can see a bigger window through up to four
+  observers around its head, and the client can widen the camera to match (`SnakeLogic.zoom_for` and `ease_view_scale`). It is
+  off (`max_view_scale` is 1), because it made the server's tick longer than its time in the cases that were measured;
+  `docs/known-gaps.md` has the numbers and the command.
+- `snake_measure` takes `--max-radius-scale=`, `--max-view-scale=` and `--dropped-ticks=`, and says what it used on its
+  first line. The example has 129 tests of the rules (it had 103) and 33 of the server (it had 26), and the check of the client
+  in a Godot without a window has 63 checks (it had 46).
 - Nothing changed in `core/`, `server/`, `extension/`, the protocol (still version 3) or the hashes of the existing types;
   the counts of the other test programs are the same, and the end-to-end test of the extension still has 49 checks.
 - Tests: `tessera_schema_tests` has 154 tests (it had 134), and the `ctest` of the presets that build the server has one
@@ -193,6 +210,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Architecture decision record 0017, "Player input" (Accepted).
 
 ### Changed
+- The schema of the snake example has a new property on `food`, so its hash is another one (`godot/snake_schema.gd` and the number
+  that a test pins were changed together). A head now dies when the edge
+  of the head crosses the wall of the world, half a meter before its middle does for a new snake.
+- The table of what the snake example costs, in `docs/known-gaps.md`, was measured again, and has the cost of a bigger view. The numbers
+  are not the ones it had: the program, the rules and the way the body is laid out have changed since they were written. Most of the
+  difference is the body that follows the path of the head, which makes every segment move and be sent (65.1 to 91.2 kbps for 128
+  players of 60 points, and 147.8 to 217.9 for 150 points); the growth of the snakes is between -4 and +3 percent of that.
+- `Rules::Validate` refuses a `max_view_scale` above 2: the four observers of `Game::ObserversFor` cover a window up to twice the
+  size of the camera's.
 - The schema of the snake example has a fourth type, so its hash is another one (`godot/snake_schema.gd` and the number
   that a test pins were changed together). The notes of the guide "Describe your entities once" about the server library, ENet
   and the sanitizers were corrected, and the guide "Using the client in Godot" points to the snake client for a movement that turns.

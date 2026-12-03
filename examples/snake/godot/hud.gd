@@ -9,7 +9,6 @@ const PANEL_FILL := Color(0.05, 0.07, 0.12, 0.78)
 const PANEL_BORDER := Color(0.35, 0.45, 0.6, 0.6)
 const OWN_ROW_FILL := Color(0.2, 0.45, 0.65, 0.45)
 const MARGIN := 12
-const BALLOON_OFFSET := Vector2(0.0, -2.2)
 
 # Set by main.gd. Only these are read from it: state, last_score, own_owner, own_head, last_position,
 # connection_line, show_stats, blip_entries() and stats_text().
@@ -189,10 +188,15 @@ func update_from(source: Node) -> void:
 	balloon.visible = alive and source.own_head >= 0
 	if balloon.visible:
 		balloon.text = "%s  %d" % [source.player_name_text, score]
-		var on_screen: Vector2 = get_viewport().get_canvas_transform() * (source.last_position + BALLOON_OFFSET)
+		var on_screen: Vector2 = get_viewport().get_canvas_transform() * (source.last_position + balloon_offset(score))
 		balloon.position = on_screen - balloon.size / 2.0
 	death_veil.visible = source.state == SnakeLogic.State.DEAD
 	death_score.text = "Final score %d" % score
+
+
+# Where the label of your name floats over the center of your head, in meters: higher as the head grows.
+static func balloon_offset(score: int) -> Vector2:
+	return Vector2(0.0, -SnakeLogic.balloon_height(SnakeLogic.radius_scale(score)))
 
 
 # The rows of the leaderboard that are drawn as yours (for the tests).

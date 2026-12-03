@@ -11,7 +11,10 @@
 // what a player is sent), kill-all-at (a tick, counted from the end of the warmup, at which every snake is
 // killed from outside the step) or border-kill-at (the same tick, but every head is put beyond the border, so
 // that the step itself kills them all: the collisions, the eating and the deaths are in the time of the step)
-// and seed.
+// and seed. Three settings turn parts of the growth of the snakes on and off, so that each can be measured by
+// itself: max-radius-scale (1 for snakes that never grow), max-view-scale (1 for snakes that all see the
+// same) and dropped-ticks (0 for food that never stands out). They are what `Rules` has when they are not
+// given, and the first line of the output says what was used.
 #include "arena.hpp"
 #include "server/game.hpp"
 
@@ -47,6 +50,10 @@ struct Settings {
     int64_t kill_all_at = -1;    // -1: never
     bool kill_by_border = false; // the kill is a head put beyond the border, so the step itself kills
     uint64_t seed = 1;
+    // What the rules have to begin with, so that the first line can say what was measured.
+    float max_radius_scale = snake::Rules{}.max_radius_scale;
+    float max_view_scale = snake::Rules{}.max_view_scale;
+    uint32_t dropped_ticks = snake::Rules{}.dropped_food_ticks;
 };
 
 // A number from the text, or false if the text is not one.
@@ -92,6 +99,12 @@ bool ParseSettings(int argc, char** argv, Settings* settings) {
             settings->kill_by_border = key == "border-kill-at";
         } else if (key == "seed") {
             settings->seed = static_cast<uint64_t>(value);
+        } else if (key == "max-radius-scale") {
+            settings->max_radius_scale = static_cast<float>(value);
+        } else if (key == "max-view-scale") {
+            settings->max_view_scale = static_cast<float>(value);
+        } else if (key == "dropped-ticks") {
+            settings->dropped_ticks = static_cast<uint32_t>(value);
         } else {
             std::fprintf(stderr, "snake_measure: %s: no such setting\n", key.c_str());
             return false;
@@ -110,6 +123,9 @@ snake::GameOptions OptionsFor(const Settings& settings) {
     snake::Rules& rules = options.rules;
     rules.half_size = settings.half_size;
     rules.spawn_score = settings.score;
+    rules.max_radius_scale = settings.max_radius_scale;
+    rules.max_view_scale = settings.max_view_scale;
+    rules.dropped_food_ticks = settings.dropped_ticks;
     // A new snake lies straight behind its head and all of it has to be inside the margin.
     rules.spawn_margin = std::max(24.0f, rules.BodyLength(settings.score) + rules.spacing + 4.0f);
     const double area =
@@ -379,10 +395,20 @@ int main(int argc, char** argv) {
     if (!ParseSettings(argc, argv, &settings)) {
         return 2;
     }
+    // Rules that cannot be played are refused here, with the words of the rules, and not with an exception
+    // later.
+    const std::string problem = OptionsFor(settings).rules.Validate();
+    if (!problem.empty()) {
+        std::fprintf(stderr, "snake_measure: %s\n", problem.c_str());
+        return 2;
+    }
     std::printf(
-        "snake_measure: %u players, %u ticks after %u of warmup, score %u, half size %.0f m, seed %llu\n",
+        "snake_measure: %u players, %u ticks after %u of warmup, score %u, half size %.0f m, seed %llu, "
+        "max radius scale %.2f, max view scale %.2f, dropped food for %u ticks\n",
         settings.players, settings.ticks, settings.warmup, settings.score,
-        static_cast<double>(settings.half_size), static_cast<unsigned long long>(settings.seed));
+        static_cast<double>(settings.half_size), static_cast<unsigned long long>(settings.seed),
+        static_cast<double>(settings.max_radius_scale), static_cast<double>(settings.max_view_scale),
+        settings.dropped_ticks);
     MeasureRules(settings);
     MeasureServer(settings);
     return 0;

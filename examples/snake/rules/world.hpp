@@ -21,6 +21,12 @@ struct Food {
     uint32_t id = 0;
     Vec2 position;
     uint32_t value = 0; ///< Points.
+    /// 0 for food like any other. For a piece left by a snake that died, and only for as long as it stands
+    /// out
+    /// (`Rules::dropped_food_ticks`), the owner of that snake plus one (so that the owner 0 is not "nobody").
+    uint32_t dropped_by = 0;
+    /// The tick at which the mark goes away. Only means something while `dropped_by` is not 0.
+    uint64_t fades_at = 0;
 };
 
 /// A snake: the head, the segments of the body from the neck to the tail, and what the player asked for.
@@ -60,6 +66,8 @@ struct Events {
     std::vector<Death> died;
     std::vector<Food> food_added;
     std::vector<uint32_t> food_removed;
+    /// Pieces that stopped standing out: they are the same pieces, in the same places, without the mark.
+    std::vector<uint32_t> food_faded;
 };
 
 /// Rules of the game, a seed, and everything that lives in the world.
@@ -144,12 +152,23 @@ private:
     void EatFood(const std::vector<std::pair<PlayerId, DeathCause>>& dying);
     void KillSnake(PlayerId player, DeathCause cause);
     void MakeFood();
+    void FadeFood();
     void TrimFood();
+    uint32_t PushFood(Vec2 position, uint32_t value, uint32_t dropped_by, uint64_t fades_at);
 
     Rules rules_;
     Rng rng_;
     uint64_t tick_ = 0;
+    /// Every piece that is alive, in order of id: the pieces are made with growing ids, the ones that are
+    /// eaten leave and the rest keep their order, and the oldest ones go first when there is too much.
     std::vector<Food> foods_;
+    /// The pieces that stand out, in the order their highlight ends. The highlight lasts the same for every
+    /// piece and the clock only goes forward, so a piece made later always ends later.
+    struct Highlight {
+        uint64_t ends_at;
+        uint32_t id;
+    };
+    std::deque<Highlight> highlights_;
     uint32_t next_food_id_ = 1;
     Events events_;
     std::map<PlayerId, Snake> snakes_;

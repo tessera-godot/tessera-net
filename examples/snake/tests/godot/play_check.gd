@@ -77,6 +77,8 @@ func _process(_delta: float) -> bool:
 				_check("the prediction never had to snap", stats["snaps"] == 0, str(stats["snaps"]))
 				_check("the prediction stayed close to the server", error_sum / maxf(error_count, 1) < 0.12, "%.3f m" % (error_sum / maxf(error_count, 1)))
 				_check("the head is still alive", main.own_head >= 0 and main.state == SnakeLogic.State.ALIVE)
+				var head_score = main.client.get_property(main.own_head, "score") if main.own_head >= 0 else null
+				_check("the score that sizes your snake is the one of its head, and the camera looks at the world", head_score != null and main.score_of(main.own_owner) == int(head_score) and main.camera.zoom.x > 0.0, "score_of %s, head %s, zoom %s" % [main.score_of(main.own_owner), head_score, main.camera.zoom])
 				_finish()
 	return false
 

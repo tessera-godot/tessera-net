@@ -4,8 +4,10 @@
 #include "arena.hpp"
 #include "test_support.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -200,4 +202,50 @@ TESSERA_TEST(a_blip_goes_with_its_snake_and_the_name_stays_for_the_next) {
     TESSERA_CHECK(!third.IsNull());
     TESSERA_CHECK(arena.BlipNameOf(b, third) == 0);
     TESSERA_CHECK(arena.game.EntitiesMatchWorld());
+}
+
+TESSERA_TEST(a_blip_score_agrees_with_the_head_score_for_a_viewer_that_is_far) {
+    // The client works out how wide a snake is from the score on its blip (the segments do not know whose
+    // size they are), so the blip has to keep up with the head. Here the snake eats a piece of 3 points every
+    // tick, and a client 200 m away, which sees only the blip, is compared with the client of the snake,
+    // which sees the head.
+    Arena arena;
+    ClientReplica& eater = arena.AddClient();
+    ClientReplica& viewer = arena.AddClient();
+    arena.Join(eater);
+    arena.Join(viewer);
+    const uint32_t eater_id = eater.ConnectionId();
+    Place(arena, eater_id, Vec2{-100.0f, 0.0f}, 0.0f, 0);
+    Place(arena, viewer.ConnectionId(), Vec2{100.0f, 0.0f}, 0.0f, 0);
+    TESSERA_CHECK(arena.HeadOf(viewer, eater_id).IsNull()); // far away: only the blip is seen
+    const EntityId head = arena.HeadOf(eater, eater_id);
+    const EntityId blip = arena.BlipOf(viewer, eater_id);
+    TESSERA_CHECK(!head.IsNull() && !blip.IsNull());
+    std::vector<int64_t> head_scores;
+    std::vector<int64_t> blip_scores;
+    for (int tick = 0; tick < 30; ++tick) {
+        arena.GetWorld().AddFood(arena.GetWorld().FindSnake(eater_id)->head, 3);
+        arena.Step();
+        head_scores.push_back(arena.ScoreOf(eater, head));
+        blip_scores.push_back(arena.BlipScoreOf(viewer, blip));
+    }
+    // How many ticks the blip is behind: the smallest delay at which it shows what the head showed.
+    int longest_delay = 0;
+    for (std::size_t tick = 0; tick < blip_scores.size(); ++tick) {
+        int delay = -1;
+        for (int back = 0; back <= 5 && static_cast<int>(tick) - back >= 0; ++back) {
+            if (head_scores[tick - static_cast<std::size_t>(back)] == blip_scores[tick]) {
+                delay = back;
+                break;
+            }
+        }
+        TESSERA_CHECK(delay >= 0); // a score the head has never had would be a wrong one
+        longest_delay = std::max(longest_delay, delay);
+    }
+    std::printf("  (the blip is at most %d tick(s) behind the head; the last score is %lld on both)\n",
+                longest_delay, static_cast<long long>(blip_scores.back()));
+    TESSERA_CHECK(longest_delay <= 1);
+    // The last piece is eaten in the last step but not seen yet: what the server did takes a tick to arrive.
+    TESSERA_CHECK(head_scores.back() >= 87);
+    TESSERA_CHECK(blip_scores.back() == head_scores.back());
 }

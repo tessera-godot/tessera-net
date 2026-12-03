@@ -11,6 +11,20 @@ const SPEED := 6.0  # meters per second
 const TURN_RATE := 3.0  # radians per second
 const POINTS_PER_SEGMENT := 3
 const MAX_SEGMENTS := 128
+# How a snake grows and sees further, also copied from the rules (examples/snake/rules/rules.hpp): the radius of the head
+# and of the segments goes from 1 times its size at 0 points to MAX_RADIUS_SCALE times at RADIUS_FULL_SCORE points, and a
+# snake that has grown sees up to MAX_VIEW_SCALE times the window. Change them there and here together.
+const MAX_RADIUS_SCALE := 4.0
+const RADIUS_FULL_SCORE := 1024
+const MAX_VIEW_SCALE := 1.0  # at most 2: the rules refuse more, because the observers of the server cover no more
+# The size of a new snake, in meters: the segments are this big, and the head is drawn a little bigger.
+const SEGMENT_BASE_RADIUS := 0.5
+const HEAD_BASE_VISUAL_RADIUS := 0.65
+# How far above the top of the head the labels float, in meters.
+const BALLOON_GAP := 1.55
+const NAME_GAP := 0.65
+# The window widens by this much of its size in a second.
+const VIEW_SCALE_RISE_PER_SECOND := 1.0
 # The server runs at 30 ticks a second (--tick_rate= of snake_server).
 const TICK_RATE := 30.0
 # The world is a square of 2 * HALF_SIZE meters (Rules::half_size).
@@ -44,6 +58,17 @@ const COLORS := [
 	Color(0.98, 0.75, 0.2),
 	Color(0.7, 0.5, 0.95),
 ]
+# What the food looks like: a radius that grows with the points, and a soft light behind it.
+const FOOD_BASE_RADIUS := 0.25
+const FOOD_RADIUS_PER_VALUE := 0.04
+const FOOD_VALUE_FOR_BIGGEST := 16.0
+const FOOD_GLOW_SCALE := 2.2
+const FOOD_GLOW_ALPHA := 0.2
+# A piece that a dead snake left stands out for a while: bigger, with a bigger and brighter light, in the color of the
+# snake that died.
+const DROPPED_RADIUS_FACTOR := 1.7
+const DROPPED_GLOW_SCALE := 3.2
+const DROPPED_GLOW_ALPHA := 0.45
 # These come from the client of the demo: after a connection drops, it tries again after 0.5 s, then 1 s, 2 s, 4 s,
 # and every 5 s from then on, each wait shifted by up to 20 % either way, so that many clients that dropped together
 # do not all knock at the same moment.
@@ -159,10 +184,65 @@ static func length_for_score(score: int) -> int:
 	return 1 + mini(MAX_SEGMENTS, 1 + score / POINTS_PER_SEGMENT)
 
 
+# How many times wider than a new snake one with this score is: the square root of the share of the way to the full
+# score, so that the first points count most. This is Rules::RadiusScale in examples/snake/rules/rules.cpp.
+static func radius_scale(score: int) -> float:
+	var share := minf(float(score), float(RADIUS_FULL_SCORE)) / float(RADIUS_FULL_SCORE)
+	return 1.0 + (MAX_RADIUS_SCALE - 1.0) * sqrt(share)
+
+
+# The radius of the segments of a snake with this score, in meters (the head of the rules has the same radius).
+static func segment_radius(score: int) -> float:
+	return SEGMENT_BASE_RADIUS * radius_scale(score)
+
+
+# The radius the head is drawn with: a little bigger than it is, as the head always was (dying is decided by the rules).
+static func head_visual_radius(score: int) -> float:
+	return HEAD_BASE_VISUAL_RADIUS * radius_scale(score)
+
+
+# How many times the window of the camera a snake with this score sees: it follows the size of the snake. This is
+# Rules::ViewScaleFor.
+static func view_scale(score: int, max_scale := MAX_VIEW_SCALE) -> float:
+	if MAX_RADIUS_SCALE <= 1.0:
+		return 1.0
+	return 1.0 + (max_scale - 1.0) * (radius_scale(score) - 1.0) / (MAX_RADIUS_SCALE - 1.0)
+
+
+# The view scale that the camera uses on its way to the one it wants: it widens by about one a second at most, because
+# the server takes a moment to send what is further out, and it narrows at once, because there is then less to show.
+static func ease_view_scale(current: float, target: float, dt: float) -> float:
+	if target <= current:
+		return target
+	return minf(target, current + VIEW_SCALE_RISE_PER_SECOND * dt)
+
+
+# What a piece of food looks like: {"radius", "color", "glow_scale", "glow_alpha"}. A piece that a dead snake left
+# (dropped_by is the number of that snake plus one; 0 for any other piece) is bigger, with a stronger light, in the
+# color that the snake had. The points of the piece and its place are the same either way.
+static func food_style(value: int, dropped_by: int, id: int) -> Dictionary:
+	var radius := FOOD_BASE_RADIUS + FOOD_RADIUS_PER_VALUE * minf(float(value), FOOD_VALUE_FOR_BIGGEST)
+	if dropped_by <= 0:
+		return {"radius": radius, "color": owner_color(id % COLORS.size()), "glow_scale": FOOD_GLOW_SCALE, "glow_alpha": FOOD_GLOW_ALPHA}
+	return {"radius": radius * DROPPED_RADIUS_FACTOR, "color": owner_color(dropped_by - 1), "glow_scale": DROPPED_GLOW_SCALE, "glow_alpha": DROPPED_GLOW_ALPHA}
+
+
+# How high over the center of the head the label of your own name floats, in meters: 2.2 for a new snake, and higher
+# as the head grows. `scale` is radius_scale(score).
+static func balloon_height(scale: float) -> float:
+	return HEAD_BASE_VISUAL_RADIUS * scale + BALLOON_GAP
+
+
+# How high over the center of the head the name of another snake is drawn, in meters (1.3 for a new snake).
+static func name_height(scale: float) -> float:
+	return HEAD_BASE_VISUAL_RADIUS * scale + NAME_GAP
+
+
 # How many screen pixels are one meter: the largest zoom of the two, so that the window never shows more than
-# VIEW_WIDTH by VIEW_HEIGHT meters (which is all the server sends).
-static func zoom_for(viewport_size: Vector2) -> float:
-	return maxf(viewport_size.x / VIEW_WIDTH, viewport_size.y / VIEW_HEIGHT)
+# VIEW_WIDTH by VIEW_HEIGHT meters (which is all the server sends to a snake that has not grown), times `scale`, which is
+# how much more the server sends to a snake that has (view_scale).
+static func zoom_for(viewport_size: Vector2, scale := 1.0) -> float:
+	return maxf(viewport_size.x / (VIEW_WIDTH * scale), viewport_size.y / (VIEW_HEIGHT * scale))
 
 
 # What kind of entity this is. The client is not told, so it looks at what the entity has.

@@ -19,10 +19,13 @@ func _initialize() -> void:
 	_check_prediction()
 	_check_names()
 	_check_screen_numbers()
+	_check_growth()
 	_check_name_file()
 	_check_reconnection()
 	_check_scene()
+	_check_scores_in_main()
 	await _check_screens()
+	await _check_arena_drawing()
 	if failures > 0:
 		print("SNAKE CHECK FAIL: %d" % failures)
 		quit(1)
@@ -57,6 +60,13 @@ func _check_copied_numbers() -> void:
 	_check("turn rate is the one of the rules", _near(SnakeLogic.TURN_RATE, float(arguments.get("turn-rate", "-1"))), "%s against %s" % [SnakeLogic.TURN_RATE, arguments.get("turn-rate")])
 	_check("points per segment is the one of the rules", SnakeLogic.POINTS_PER_SEGMENT == int(arguments.get("points-per-segment", "-1")), "%s against %s" % [SnakeLogic.POINTS_PER_SEGMENT, arguments.get("points-per-segment")])
 	_check("max segments is the one of the rules", SnakeLogic.MAX_SEGMENTS == int(arguments.get("max-segments", "-1")), "%s against %s" % [SnakeLogic.MAX_SEGMENTS, arguments.get("max-segments")])
+	_check("max radius scale is the one of the rules", _near(SnakeLogic.MAX_RADIUS_SCALE, float(arguments.get("max-radius-scale", "-1"))), "%s against %s" % [SnakeLogic.MAX_RADIUS_SCALE, arguments.get("max-radius-scale")])
+	_check("score for the full radius is the one of the rules", SnakeLogic.RADIUS_FULL_SCORE == int(arguments.get("radius-full-score", "-1")), "%s against %s" % [SnakeLogic.RADIUS_FULL_SCORE, arguments.get("radius-full-score")])
+	_check("max view scale is the one of the rules", _near(SnakeLogic.MAX_VIEW_SCALE, float(arguments.get("max-view-scale", "-1"))), "%s against %s" % [SnakeLogic.MAX_VIEW_SCALE, arguments.get("max-view-scale")])
+	_check("segment radius is the one of the rules", _near(SnakeLogic.SEGMENT_BASE_RADIUS, float(arguments.get("segment-radius", "-1"))), "%s against %s" % [SnakeLogic.SEGMENT_BASE_RADIUS, arguments.get("segment-radius")])
+	_check("head radius is the one of the rules", _near(SnakeLogic.SEGMENT_BASE_RADIUS, float(arguments.get("head-radius", "-1"))) and SnakeLogic.HEAD_BASE_VISUAL_RADIUS >= SnakeLogic.SEGMENT_BASE_RADIUS, "%s against %s" % [SnakeLogic.SEGMENT_BASE_RADIUS, arguments.get("head-radius")])
+	_check("half size of the world is the one of the rules", _near(SnakeLogic.HALF_SIZE, float(arguments.get("half-size", "-1"))), "%s against %s" % [SnakeLogic.HALF_SIZE, arguments.get("half-size")])
+	_check("max view scale is one the rules accept (1 to 2)", SnakeLogic.MAX_VIEW_SCALE >= 1.0 and SnakeLogic.MAX_VIEW_SCALE <= 2.0, str(SnakeLogic.MAX_VIEW_SCALE))
 
 
 func _check_steering() -> void:
@@ -164,6 +174,61 @@ func _check_screen_numbers() -> void:
 	_check("the minimap puts the world in the panel", SnakeLogic.minimap_point(Vector2(-200, -200), panel) == Vector2(0, 0) and SnakeLogic.minimap_point(Vector2(200, 200), panel) == panel and SnakeLogic.minimap_point(Vector2(0, 0), panel) == panel / 2.0)
 
 
+func _check_growth() -> void:
+	# The scale of the radius at some scores: the numbers that come from the square root of the share of the way to the
+	# full score, worked out by hand (0.5 m at 0 points, 2 m at 1024 or more).
+	var expected := {0: 1.0, 3: 1.16238, 60: 1.72618, 150: 2.14820, 381: 2.82993, 1024: 4.0, 65535: 4.0}
+	var scale_ok := true
+	var shown := ""
+	for score in expected:
+		var got := SnakeLogic.radius_scale(score)
+		scale_ok = scale_ok and _near(got, expected[score], 1e-4)
+		shown += " %d:%.4f" % [score, got]
+	_check("the radius grows with the square root of the score", scale_ok, shown)
+	_check("the radii are 0.5 m for a new snake and 2 m for a big one", _near(SnakeLogic.segment_radius(0), 0.5) and _near(SnakeLogic.segment_radius(1024), 2.0) and _near(SnakeLogic.head_visual_radius(1024), 2.6), "%s %s %s" % [SnakeLogic.segment_radius(0), SnakeLogic.segment_radius(1024), SnakeLogic.head_visual_radius(1024)])
+	var never_shrinks := true
+	var before := SnakeLogic.radius_scale(0)
+	for score in range(1, 2049):
+		var now := SnakeLogic.radius_scale(score)
+		never_shrinks = never_shrinks and now >= before and now <= SnakeLogic.MAX_RADIUS_SCALE + 1e-6
+		before = now
+	_check("the radius never shrinks and never passes the maximum", never_shrinks and SnakeLogic.MAX_RADIUS_SCALE > 1.0)
+	_check("a new snake sees the window and a big one sees the largest", _near(SnakeLogic.view_scale(0), 1.0) and _near(SnakeLogic.view_scale(1024), SnakeLogic.MAX_VIEW_SCALE) and SnakeLogic.MAX_VIEW_SCALE > 0.0, "%s %s" % [SnakeLogic.view_scale(0), SnakeLogic.view_scale(1024)])
+	var size := Vector2(1152, 648)
+	var wider := SnakeLogic.zoom_for(size, 1.5)
+	var shows_ok := _near(SnakeLogic.zoom_for(size, 1.0), 1152.0 / 46.0) and _near(wider, SnakeLogic.zoom_for(size) / 1.5)
+	for scale_factor in [1.0, 1.25, 1.5]:
+		for window in [Vector2(1152, 648), Vector2(1920, 1080), Vector2(3440, 1440), Vector2(400, 900)]:
+			var zoom := SnakeLogic.zoom_for(window, scale_factor)
+			shows_ok = shows_ok and window.x / zoom <= SnakeLogic.VIEW_WIDTH * scale_factor + 1e-3 and window.y / zoom <= SnakeLogic.VIEW_HEIGHT * scale_factor + 1e-3
+	_check("the window never shows more than the server sends, at any view scale", shows_ok, str(wider))
+	var rising := SnakeLogic.ease_view_scale(1.0, 1.5, 0.1)
+	var falling := SnakeLogic.ease_view_scale(1.5, 1.0, 0.01)
+	var arriving := SnakeLogic.ease_view_scale(1.45, 1.5, 0.1)
+	_check("the view widens by about one a second and narrows at once", _near(rising, 1.1, 1e-3) and _near(falling, 1.0) and _near(arriving, 1.5), "%s %s %s" % [rising, falling, arriving])
+	# A view that is larger than one (the game starts with 1, so these give the scale that the rules would): none for a new
+	# snake, the whole of it for a big one, and in between as much as the radius has grown.
+	var halfway := (SnakeLogic.radius_scale(150) - 1.0) / (SnakeLogic.MAX_RADIUS_SCALE - 1.0)
+	_check("a view of 1.5 grows with the snake from 1 to 1.5", _near(SnakeLogic.view_scale(0, 1.5), 1.0) and _near(SnakeLogic.view_scale(1024, 1.5), 1.5) and _near(SnakeLogic.view_scale(150, 1.5), 1.0 + 0.5 * halfway) and SnakeLogic.view_scale(60, 1.5) > 1.0, "%s %s %s" % [SnakeLogic.view_scale(0, 1.5), SnakeLogic.view_scale(1024, 1.5), SnakeLogic.view_scale(150, 1.5)])
+	# The camera on its way up, a frame at a time: it widens by about one a second, does not pass what the view says, and the
+	# window it shows is never larger than the server covers for that view.
+	var current := 1.0
+	var steps := 0
+	var camera_ok := true
+	while current < 1.5 - 1e-9 and steps < 100:
+		var before_zoom := SnakeLogic.zoom_for(size, current)
+		current = SnakeLogic.ease_view_scale(current, 1.5, 1.0 / SnakeLogic.TICK_RATE)
+		camera_ok = camera_ok and current <= 1.5 + 1e-9 and SnakeLogic.zoom_for(size, current) < before_zoom and size.x / SnakeLogic.zoom_for(size, current) <= SnakeLogic.VIEW_WIDTH * current + 1e-3
+		steps += 1
+	_check("the camera widens frame by frame to the view of the snake and stops there", camera_ok and _near(current, 1.5) and steps >= 14 and steps <= 17, "%s after %d frames" % [current, steps])
+	var plain := SnakeLogic.food_style(1, 0, 5)
+	_check("a piece of ordinary food looks as it always did", _near(plain["radius"], 0.29) and plain["color"] == SnakeLogic.owner_color(0) and _near(plain["glow_scale"], 2.2) and _near(plain["glow_alpha"], 0.2), str(plain))
+	var dropped := SnakeLogic.food_style(1, 3, 5)
+	_check("a piece that a dead snake left is bigger, brighter and in the color of that snake", dropped["radius"] > plain["radius"] and dropped["glow_scale"] > plain["glow_scale"] and dropped["glow_alpha"] > plain["glow_alpha"] and dropped["color"] == SnakeLogic.owner_color(2), str(dropped))
+	_check("a piece that stands out is 1.7 times as wide as the ordinary one of the same value", _near(SnakeLogic.food_style(16, 3, 5)["radius"], 1.7 * SnakeLogic.food_style(16, 0, 5)["radius"]), "%s against %s" % [SnakeLogic.food_style(16, 3, 5)["radius"], SnakeLogic.food_style(16, 0, 5)["radius"]])
+	_check("the label of your name floats higher over a wider head", _near(SnakeLogic.balloon_height(1.0), 2.2) and SnakeLogic.balloon_height(2.0) > SnakeLogic.balloon_height(1.0) and _near(SnakeLogic.name_height(1.0), 1.3) and SnakeLogic.name_height(2.0) > SnakeLogic.name_height(1.0))
+
+
 func _check_name_file() -> void:
 	var path := "user://snake_check.cfg"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
@@ -187,14 +252,31 @@ func _check_scene() -> void:
 		main.free()
 
 
+func _check_scores_in_main() -> void:
+	# How wide a snake is drawn comes from its score: your own from your head, the others from their blips, nothing from a
+	# snake that is not known. main.gd is not in the tree here, so nothing connects.
+	var main := (load("res://main.tscn") as PackedScene).instantiate()
+	main.own_owner = 7
+	main.last_score = 60
+	main.blip_scores = {3: 1024, 9: 12}
+	_check("a snake is as wide as its own score: yours from your head, the others from their blips, none from nothing", main.score_of(7) == 60 and main.score_of(3) == 1024 and main.score_of(9) == 12 and main.score_of(4) == 0, "%s %s %s %s" % [main.score_of(7), main.score_of(3), main.score_of(9), main.score_of(4)])
+	# The camera is as far away as the view of the snake says.
+	var window := Vector2(1152, 648)
+	main.own_view_scale = 1.0
+	var close_zoom: float = main.zoom_for_window(window)
+	main.own_view_scale = 1.5
+	_check("the camera moves away as the view of the snake widens", _near(close_zoom, 1152.0 / 46.0) and _near(main.zoom_for_window(window), close_zoom / 1.5), "%s then %s" % [close_zoom, main.zoom_for_window(window)])
+	main.free()
+
+
 # A stand-in for main.gd with what the screens read from it.
-func _fake_main(own_owner: int, entries: Array) -> Node:
+func _fake_main(own_owner: int, entries: Array, score := 42, head := -1) -> Node:
 	var script := GDScript.new()
 	script.source_code = """extends Node
 var state := 2
-var last_score := 42
+var last_score := %d
 var own_owner := %d
-var own_head := -1
+var own_head := %d
 var last_position := Vector2.ZERO
 var player_name_text := 'Ana'
 var connection_line := ''
@@ -206,7 +288,7 @@ func view_rect() -> Rect2:
 	return Rect2(-23, -13, 46, 26)
 func stats_text() -> String:
 	return ''
-""" % own_owner
+""" % [score, own_owner, head]
 	script.reload()
 	var node := Node.new()
 	node.set_script(script)
@@ -253,3 +335,60 @@ func _check_screens() -> void:
 	_check("the name screen refuses a bad name and gives a good one once", refused and accepted and submitted == ["Ana"], "%s %s %s" % [refused, accepted, submitted])
 	for node in [hud, minimap, menu, fake, five]:
 		node.free()
+
+
+# The arena is drawn with the radius that the score of each snake gives, and a piece that a dead snake left stands out.
+func _check_arena_drawing() -> void:
+	# The label of your name floats higher over a wider head: in a window with no camera a meter is a pixel.
+	var hud := CanvasLayer.new()
+	hud.set_script(load("res://hud.gd"))
+	root.add_child(hud)
+	await process_frame
+	var thin := _fake_main(7, [], 0, 1)
+	hud.update_from(thin)
+	await process_frame
+	var y_thin: float = hud.balloon.position.y
+	var wide := _fake_main(7, [], 1024, 1)
+	hud.update_from(wide)
+	await process_frame
+	var y_wide: float = hud.balloon.position.y
+	var rise := SnakeLogic.balloon_height(SnakeLogic.radius_scale(1024)) - SnakeLogic.balloon_height(1.0)
+	_check("the hud puts the label of your name higher over a wider head", hud.balloon.visible and _near(y_thin - y_wide, rise, 0.5), "%s against %s, expected %s higher" % [y_thin, y_wide, rise])
+	for node in [hud, thin, wide]:
+		node.free()
+	# The collection of what is drawn, with a stand-in for main.gd that knows a few entities.
+	var script := GDScript.new()
+	script.source_code = """extends Node
+var entities := {}
+var props := {}
+var scores := {}
+var blips := {}
+var own_owner := 7
+var own_head := -1
+var client := self
+func get_property(id: int, property: String) -> Variant:
+	return props.get(id, {}).get(property, null)
+func score_of(owner_id: int) -> int:
+	return scores.get(owner_id, 0)
+func shown_position(id: int) -> Variant:
+	return props[id]["position"]
+func shown_heading(_id: int) -> Variant:
+	return 0.0
+func view_rect() -> Rect2:
+	return Rect2(-50, -50, 100, 100)
+"""
+	script.reload()
+	var fake := Node.new()
+	fake.set_script(script)
+	fake.scores = {3: 1024, 4: 0}
+	fake.entities = {1: {"kind": SnakeLogic.KIND_SEGMENT, "owner": 3}, 2: {"kind": SnakeLogic.KIND_SEGMENT, "owner": 4}, 3: {"kind": SnakeLogic.KIND_HEAD, "owner": 3}, 5: {"kind": SnakeLogic.KIND_FOOD, "owner": -1}, 6: {"kind": SnakeLogic.KIND_FOOD, "owner": -1}}
+	fake.props = {1: {"position": Vector2(0, 0)}, 2: {"position": Vector2(5, 0)}, 3: {"position": Vector2(10, 0)}, 5: {"position": Vector2(0, 5), "value": 1, "dropped_by": 3}, 6: {"position": Vector2(0, 8), "value": 1, "dropped_by": 0}}
+	var view := Node2D.new()
+	view.set_script(load("res://world_view.gd"))
+	view.main = fake
+	view._collect()
+	var radii_ok: bool = view.segment_radii.size() == 2 and _near(view.segment_radii[0], 2.0) and _near(view.segment_radii[1], 0.5) and view.head_radii.size() == 1 and _near(view.head_radii[0], 2.6)
+	var food_ok: bool = view.food_colors.size() == 2 and view.food_colors[0] == SnakeLogic.owner_color(2) and view.food_radii[0] > view.food_radii[1] and view.food_glow_alphas[0] > view.food_glow_alphas[1] and view.food_colors[1] == SnakeLogic.owner_color(6 % 5)
+	_check("the arena draws a snake as wide as its score, and a piece that a dead snake left in the color of that snake", radii_ok and food_ok, "%s %s %s %s" % [view.segment_radii, view.head_radii, view.food_radii, view.food_colors])
+	view.free()
+	fake.free()

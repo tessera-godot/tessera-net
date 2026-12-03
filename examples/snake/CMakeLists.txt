@@ -61,14 +61,17 @@ set(SNAKE_TEST_SUPPORT ${TESSERA_NET_DIR}/tests/test_main.cpp ${TESSERA_NET_DIR}
 
 add_executable(snake_rules_tests
                tests/test_rules_config.cpp
+               tests/test_rules_growth.cpp
                tests/test_rules_input.cpp
                tests/test_rules_name.cpp
                tests/test_rules_rng.cpp
                tests/test_world_collisions.cpp
                tests/test_world_death.cpp
+               tests/test_world_dropped_food.cpp
                tests/test_world_eating.cpp
                tests/test_world_food.cpp
                tests/test_world_food_cap.cpp
+               tests/test_world_growth.cpp
                tests/test_world_players.cpp
                tests/test_world_scale.cpp
                ${SNAKE_TEST_SUPPORT})
@@ -89,6 +92,8 @@ add_executable(snake_server_tests
                tests/test_game_basics.cpp
                tests/test_game_blips.cpp
                tests/test_game_cycles.cpp
+               tests/test_game_dropped_food.cpp
+               tests/test_game_view.cpp
                ${SNAKE_TEST_SUPPORT})
 target_include_directories(snake_server_tests PRIVATE ${TESSERA_NET_DIR}/tests)
 target_link_libraries(snake_server_tests PRIVATE snake_game)

@@ -71,9 +71,21 @@ World::World(const Rules& rules, uint64_t seed) : rules_(rules), rng_(seed) {
 }
 
 uint32_t World::AddFood(Vec2 position, uint32_t value) {
-    const Food food{next_food_id_++, position, value};
+    return PushFood(position, value, 0, 0);
+}
+
+uint32_t World::PushFood(Vec2 position, uint32_t value, uint32_t dropped_by, uint64_t fades_at) {
+    Food food;
+    food.id = next_food_id_++;
+    food.position = position;
+    food.value = value;
+    food.dropped_by = dropped_by;
+    food.fades_at = fades_at;
     foods_.push_back(food);
     events_.food_added.push_back(food);
+    if (dropped_by != 0) {
+        highlights_.push_back(Highlight{fades_at, food.id});
+    }
     return food.id;
 }
 
@@ -133,38 +145,55 @@ void World::Step(double dt_seconds) {
     }
     // 9. The world makes food again.
     MakeFood();
-    // 10. Too much food: the oldest goes.
+    // 10. The pieces that a dead snake left stop standing out, when their time is up.
+    FadeFood();
+    // 11. Too much food: the oldest goes.
     TrimFood();
 }
 
 std::vector<std::pair<PlayerId, DeathCause>> World::FindCollisions() const {
-    // The distances that kill are "closer than" (<), where the distance that eats is "this close or closer"
-    // (<=).
-    const float kill = rules_.KillDistance() * rules_.KillDistance();
-    const float head_on = rules_.HeadOnDistance() * rules_.HeadOnDistance();
+    // The size of a snake follows its score, so the distance that kills depends on the two snakes that meet:
+    // it is worked out once for each pair, outside the walk through the segments, and the radii once for each
+    // snake. The distances that kill are "closer than" (<), where the distance that eats is "this close or
+    // closer" (<=).
+    std::vector<const Snake*> all;
+    std::vector<float> head_radius;
+    std::vector<float> segment_radius;
+    all.reserve(snakes_.size());
+    head_radius.reserve(snakes_.size());
+    segment_radius.reserve(snakes_.size());
+    for (const auto& entry : snakes_) {
+        all.push_back(&entry.second);
+        head_radius.push_back(rules_.HeadRadiusFor(entry.second.score));
+        segment_radius.push_back(rules_.SegmentRadiusFor(entry.second.score));
+    }
     std::vector<std::pair<PlayerId, DeathCause>> dying;
-    for (const auto& [player, snake] : snakes_) {
-        // The border: strictly beyond it.
-        if (std::fabs(snake.head.x) > rules_.half_size || std::fabs(snake.head.z) > rules_.half_size) {
-            dying.emplace_back(player, DeathCause::Border);
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const Snake& snake = *all[i];
+        // The border: strictly beyond it, and it is the edge of the head that counts.
+        if (std::fabs(snake.head.x) + head_radius[i] > rules_.half_size ||
+            std::fabs(snake.head.z) + head_radius[i] > rules_.half_size) {
+            dying.emplace_back(snake.owner, DeathCause::Border);
             continue;
         }
         // The other snakes, never this one: its own body is harmless.
         bool dead = false;
-        for (const auto& [other, found] : snakes_) {
-            if (other != player && DistanceSquared(snake.head, found.head) < head_on) {
-                dying.emplace_back(player, DeathCause::HeadOn);
+        for (std::size_t j = 0; j < all.size(); ++j) {
+            const float head_on = head_radius[i] + head_radius[j];
+            if (j != i && DistanceSquared(snake.head, all[j]->head) < head_on * head_on) {
+                dying.emplace_back(snake.owner, DeathCause::HeadOn);
                 dead = true;
                 break;
             }
         }
-        for (auto other = snakes_.begin(); !dead && other != snakes_.end(); ++other) {
-            if (other->first == player) {
+        for (std::size_t j = 0; !dead && j < all.size(); ++j) {
+            if (j == i) {
                 continue;
             }
-            for (const Vec2& segment : other->second.body) {
-                if (DistanceSquared(snake.head, segment) < kill) {
-                    dying.emplace_back(player, DeathCause::Body);
+            const float kill = head_radius[i] + segment_radius[j];
+            for (const Vec2& segment : all[j]->body) {
+                if (DistanceSquared(snake.head, segment) < kill * kill) {
+                    dying.emplace_back(snake.owner, DeathCause::Body);
                     dead = true;
                     break;
                 }
@@ -191,7 +220,12 @@ void World::KillSnake(PlayerId player, DeathCause cause) {
     for (uint32_t k = 0; k < pieces; ++k) {
         const uint32_t value = snake.score / pieces + (k < snake.score % pieces ? 1 : 0);
         const std::size_t at = static_cast<std::size_t>(k) * segments / pieces;
-        AddFood(snake.body[at], value);
+        // The piece says whose it was for a while (the owner plus one, so that the owner 0 is not "nobody").
+        if (rules_.dropped_food_ticks == 0) {
+            AddFood(snake.body[at], value);
+        } else {
+            PushFood(snake.body[at], value, player + 1, tick_ + rules_.dropped_food_ticks);
+        }
     }
     events_.died.push_back(Death{player, cause, snake.score, pieces});
     if (cause != DeathCause::Disconnected) {
@@ -214,10 +248,12 @@ void World::EatFood(const std::vector<std::pair<PlayerId, DeathCause>>& dying) {
     // A piece goes to the nearest head within reach, and on a tie to the smallest id: the snakes are in order
     // of id and only a strictly nearer head takes the piece from the one before it. The distance that eats is
     // "this close or closer", where the distance that kills is "closer than".
-    const float reach = rules_.EatDistance() * rules_.EatDistance();
     // The snakes that can eat, found once: both lists are in order of id, so one walk through them is enough.
+    // Each reaches as far as its own head does, which depends on its score.
     std::vector<Snake*> eaters;
+    std::vector<float> reaches; // the reach of each one, squared
     eaters.reserve(snakes_.size());
+    reaches.reserve(snakes_.size());
     auto dead = dying.begin();
     for (auto& [player, snake] : snakes_) {
         if (dead != dying.end() && dead->first == player) {
@@ -225,16 +261,18 @@ void World::EatFood(const std::vector<std::pair<PlayerId, DeathCause>>& dying) {
             continue;
         }
         eaters.push_back(&snake);
+        const float reach = rules_.EatDistanceFor(snake.score);
+        reaches.push_back(reach * reach);
     }
     std::size_t kept = 0; // the pieces that stay are moved to the front, in their order
     for (const Food& food : foods_) {
         Snake* eater = nullptr;
         float nearest = std::numeric_limits<float>::max();
-        for (Snake* snake : eaters) {
-            const float distance = DistanceSquared(snake->head, food.position);
-            if (distance <= reach && distance < nearest) {
+        for (std::size_t k = 0; k < eaters.size(); ++k) {
+            const float distance = DistanceSquared(eaters[k]->head, food.position);
+            if (distance <= reaches[k] && distance < nearest) {
                 nearest = distance;
-                eater = snake;
+                eater = eaters[k];
             }
         }
         if (eater == nullptr) {
@@ -266,6 +304,24 @@ void World::MakeFood() {
         const float z = rng_.Between(-rules_.half_size + 2.0f, rules_.half_size - 2.0f);
         AddFood(Vec2{x, z}, rules_.food_value);
         points_spawned_ += rules_.food_value;
+    }
+}
+
+// A piece whose highlight ran out is the same piece, in the same place with the same points, and no longer
+// says whose it was. One that is gone by now (eaten, or taken out by the limit of food) is not there to be
+// found, and nothing is said about it. The pieces are in order of id, so a piece is found by halving.
+void World::FadeFood() {
+    while (!highlights_.empty() && highlights_.front().ends_at <= tick_) {
+        const uint32_t id = highlights_.front().id;
+        highlights_.pop_front();
+        const auto found =
+            std::lower_bound(foods_.begin(), foods_.end(), id,
+                             [](const Food& food, uint32_t wanted) { return food.id < wanted; });
+        if (found != foods_.end() && found->id == id) {
+            found->dropped_by = 0;
+            found->fades_at = 0;
+            events_.food_faded.push_back(id);
+        }
     }
 }
 
@@ -358,25 +414,31 @@ Snake World::MakeSnake(PlayerId player, Vec2 head, float heading, uint32_t score
 
 void World::Spawn(PlayerId player) {
     const float limit = rules_.half_size - rules_.spawn_margin;
-    const float clearance_squared = rules_.spawn_clearance * rules_.spawn_clearance;
     Vec2 best;
-    float best_squared = -1.0f;
+    float best_clearance = -std::numeric_limits<float>::max();
     for (uint32_t attempt = 0; attempt < rules_.spawn_tries; ++attempt) {
         const float x = rng_.Between(-limit, limit);
         const float z = rng_.Between(-limit, limit);
-        // The squared distance to the nearest head or segment of the snakes that are alive.
+        // The distance from the place to the edge of the nearest head or segment of the snakes that are
+        // alive: the clearance counts from the edge of a wide body, not from its middle.
         float nearest = std::numeric_limits<float>::max();
         for (const auto& [other, snake] : snakes_) {
-            nearest = std::min(nearest, DistanceSquared(Vec2{x, z}, snake.head));
+            float nearest_segment = std::numeric_limits<float>::max();
             for (const Vec2& segment : snake.body) {
-                nearest = std::min(nearest, DistanceSquared(Vec2{x, z}, segment));
+                nearest_segment = std::min(nearest_segment, DistanceSquared(Vec2{x, z}, segment));
+            }
+            nearest = std::min(nearest, std::sqrt(DistanceSquared(Vec2{x, z}, snake.head)) -
+                                            rules_.HeadRadiusFor(snake.score));
+            if (!snake.body.empty()) {
+                nearest =
+                    std::min(nearest, std::sqrt(nearest_segment) - rules_.SegmentRadiusFor(snake.score));
             }
         }
-        if (nearest > best_squared) {
+        if (nearest > best_clearance) {
             best = Vec2{x, z};
-            best_squared = nearest;
+            best_clearance = nearest;
         }
-        if (nearest >= clearance_squared) {
+        if (nearest >= rules_.spawn_clearance) {
             break; // far enough from everyone: this is the place
         }
     }
@@ -449,6 +511,8 @@ uint64_t World::Digest() const noexcept {
         hash.Add(food.position.x);
         hash.Add(food.position.z);
         hash.Add(static_cast<uint64_t>(food.value));
+        hash.Add(static_cast<uint64_t>(food.dropped_by));
+        hash.Add(food.fades_at);
     }
     for (const auto& [player, snake] : snakes_) {
         hash.Add(static_cast<uint64_t>(player));

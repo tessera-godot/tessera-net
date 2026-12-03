@@ -31,9 +31,9 @@ import run_godot_e2e as base  # noqa: E402
 RUN_LIMIT = 90.0
 SERVER_SECONDS = 30
 # A run with fewer `OK` lines than this has skipped checks, whatever it printed at the end. Raise it when checks are added.
-MIN_OK_CHECKS = 46
-# The same for the `play` mode: connected, own head with the name and the prediction, and four checks of the turn.
-MIN_PLAY_CHECKS = 6
+MIN_OK_CHECKS = 69
+# The same for the `play` mode: connected, own head with the name and the prediction, four checks of the turn, and the score.
+MIN_PLAY_CHECKS = 7
 # What the output of Godot must not have: a script error stops a check without counting as a failure, so the output
 # has to be clean as well.
 BAD_OUTPUT = ("SCRIPT ERROR", "WARNING", "ERROR:")
@@ -64,7 +64,7 @@ def schema_hash(schema_tool, schema_json):
 
 
 def numbers_of_the_rules(rules_hpp):
-    """The four numbers the client has copied, read from the line of each in rules.hpp."""
+    """The numbers the client has copied, read from the line of each in rules.hpp."""
     with open(rules_hpp, encoding="utf-8") as handle:
         text = handle.read()
     found = {}
@@ -73,6 +73,12 @@ def numbers_of_the_rules(rules_hpp):
         ("turn-rate", "turn_rate", "float"),
         ("points-per-segment", "points_per_segment", "uint32_t"),
         ("max-segments", "max_segments", "uint32_t"),
+        ("max-radius-scale", "max_radius_scale", "float"),
+        ("radius-full-score", "radius_full_score", "uint32_t"),
+        ("max-view-scale", "max_view_scale", "float"),
+        ("segment-radius", "segment_radius", "float"),
+        ("head-radius", "head_radius", "float"),
+        ("half-size", "half_size", "float"),
     ):
         match = re.search(rf"^\s*{kind} {name} = ([0-9.]+)f?;", text, re.MULTILINE)
         if not match:
