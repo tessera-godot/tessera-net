@@ -169,7 +169,8 @@ func update_from(source: Node) -> void:
 	score_label.text = "SCORE  %d" % score
 	length_label.text = "LENGTH  %d" % SnakeLogic.length_for_score(score)
 	connection_label.text = source.connection_line
-	stats_label.text = source.stats_text() if (stats_visible or source.show_stats) else ""
+	# The line is one row for --stats; here each group of it gets a row of its own.
+	stats_label.text = source.stats_text().replace(" | ", "\n") if (stats_visible or source.show_stats) else ""
 	var entries: Array = source.blip_entries()
 	var lines := SnakeLogic.leaderboard_rows(entries)
 	for i in rows.size():

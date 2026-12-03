@@ -346,6 +346,26 @@ static func wants_reconnect(state: int, left_on_purpose: bool) -> bool:
 	return state == TesseraClient.State.DISCONNECTED and not left_on_purpose
 
 
+# The line of statistics from what the client knows, as a dictionary ({"state", "heads", "segments", "food", "blips",
+# "own_head", "name", "fps", and the groups "ping", "smoothing" and "prediction"}; what is missing counts as 0). The
+# groups are set apart by " | ": --stats prints the line as it is, and the screen puts one group on each line.
+static func stats_line(fields: Dictionary) -> String:
+	var ping: Dictionary = fields.get("ping", {})
+	var smoothing: Dictionary = fields.get("smoothing", {})
+	var prediction: Dictionary = fields.get("prediction", {})
+	var ping_text := "ping -- ms (no samples yet)"
+	if int(ping.get("samples", 0)) > 0:
+		ping_text = "ping avg %d ms, worst %d ms, lost %d (%d samples)" % [roundi(float(ping.get("avg", 0.0))), int(ping.get("worst", 0)), int(ping.get("lost", 0)), int(ping["samples"])]
+	var counts := "stats: %s, heads %d, segments %d, food %d, blips %d, own head %d, name %s, fps %d" % [
+		str(fields.get("state", "unknown")), int(fields.get("heads", 0)), int(fields.get("segments", 0)), int(fields.get("food", 0)),
+		int(fields.get("blips", 0)), int(fields.get("own_head", 0)), str(fields.get("name", "")), int(fields.get("fps", 0))]
+	var smoothing_text := "smoothing stalls %d, gap_holds %d, resyncs %d, lag %.1f ticks" % [
+		int(smoothing.get("stalls", 0)), int(smoothing.get("gap_holds", 0)), int(smoothing.get("resyncs", 0)), float(smoothing.get("lag_ticks", 0.0))]
+	var prediction_text := "prediction %s, last_error %.3f, reconciliations %d, snaps %d" % [
+		str(prediction.get("state", "off")), float(prediction.get("last_error", 0.0)), int(prediction.get("reconciliations", 0)), int(prediction.get("snaps", 0))]
+	return " | ".join([counts, ping_text, smoothing_text, prediction_text])
+
+
 # What the server writes on the head of a player for the input with this sequence number: 1 to 255, going round, and
 # 0 only for no input at all. It has to be the same as Game::AckOf in examples/snake/server/game.hpp.
 static func ack_of(sequence: int) -> int:

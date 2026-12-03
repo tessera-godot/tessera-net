@@ -23,6 +23,7 @@ func _initialize() -> void:
 	_check_name_file()
 	_check_reconnection()
 	_check_ping()
+	_check_stats_line()
 	_check_scene()
 	_check_scores_in_main()
 	await _check_screens()
@@ -314,6 +315,21 @@ func _check_ping() -> void:
 	_check("at most 300 inputs wait for their answer, the oldest goes", many.pending_count() == 300, "%d" % many.pending_count())
 
 
+func _check_stats_line() -> void:
+	var fields := {"state": "alive", "heads": 3, "segments": 40, "food": 12, "blips": 3, "own_head": 17, "name": "Ana", "fps": 60, "ping": {"samples": 120, "avg": 48.3, "worst": 95, "lost": 2}, "smoothing": {"stalls": 4, "gap_holds": 9, "resyncs": 1, "lag_ticks": 2.1}, "prediction": {"state": "active", "last_error": 0.012, "reconciliations": 3600, "snaps": 0}}
+	var expected := "stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, reconciliations 3600, snaps 0"
+	var line := SnakeLogic.stats_line(fields)
+	_check("the line of statistics has the counts, the ping, the smoothing and the prediction", line == expected, line)
+	# An average of 48.6 rounds up, it is not cut.
+	fields["ping"]["avg"] = 48.6
+	_check("the average of the ping is rounded, not cut", SnakeLogic.stats_line(fields).contains("ping avg 49 ms,"), SnakeLogic.stats_line(fields))
+	fields["ping"] = {"samples": 0, "avg": -1.0, "worst": -1, "lost": 0}
+	_check("with no samples the ping group says so", SnakeLogic.stats_line(fields).contains(" | ping -- ms (no samples yet) | smoothing "), SnakeLogic.stats_line(fields))
+	var empty := SnakeLogic.stats_line({})
+	_check("an empty dictionary gives a line of zeros, not an error", empty.begins_with("stats: ") and empty.contains("heads 0, segments 0, food 0, blips 0") and empty.contains("ping -- ms (no samples yet)") and empty.contains("stalls 0, gap_holds 0, resyncs 0, lag 0.0 ticks") and empty.contains("reconciliations 0, snaps 0"), empty)
+	_check("the line has three separators and one row", line.count(" | ") == 3 and not line.contains("\n") and empty.count(" | ") == 3 and not empty.contains("\n"))
+
+
 func _check_scene() -> void:
 	var scene := load("res://main.tscn") as PackedScene
 	var main := scene.instantiate() if scene != null else null
@@ -352,12 +368,13 @@ var player_name_text := 'Ana'
 var connection_line := ''
 var show_stats := false
 var entries := []
+var stats := ''
 func blip_entries() -> Array:
 	return entries
 func view_rect() -> Rect2:
 	return Rect2(-23, -13, 46, 26)
 func stats_text() -> String:
-	return ''
+	return stats
 """ % [score, own_owner, head]
 	script.reload()
 	var node := Node.new()
@@ -380,6 +397,14 @@ func _check_screens() -> void:
 	hud.update_from(fake)
 	var built: bool = hud.rows.size() == SnakeLogic.LEADERBOARD_LINES
 	_check("the leaderboard has ten lines and marks the line of the player", built and hud.highlighted_rows() == [0] and hud.row_names[0].text == "Zed" and hud.row_names[1].text == "Player 10", str(hud.highlighted_rows()))
+	# The statistics are shown one group to a line, and only when they are asked for.
+	fake.stats = "a | b | c"
+	hud.update_from(fake)
+	var hidden: bool = hud.stats_label.text == ""
+	fake.show_stats = true
+	hud.update_from(fake)
+	_check("the statistics on the screen have one group on each line, and show only when asked", hidden and hud.stats_label.text == "a\nb\nc", hud.stats_label.text)
+	fake.show_stats = false
 	# The minimap: five snakes give five dots.
 	var minimap := Control.new()
 	minimap.set_script(load("res://minimap.gd"))
