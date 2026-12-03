@@ -134,3 +134,55 @@ TESSERA_TEST(ack_starts_at_zero) {
     TESSERA_CHECK(!head.IsNull());
     TESSERA_CHECK(arena.AckOf(client, head) == 0);
 }
+
+TESSERA_TEST(ack_counts_an_input_that_says_nothing) {
+    Arena arena;
+    ClientReplica& client = arena.AddClient();
+    const EntityId head = arena.Join(client);
+    Arena::Steer(client, Turn::Right);
+    // An input with no bytes has no turn, and the server still used it.
+    uint32_t last = 0;
+    for (int i = 0; i < 2; ++i) {
+        last = client.SendInput(std::span<const uint8_t>());
+    }
+    arena.Step(3);
+    TESSERA_CHECK(last == 3);
+    TESSERA_CHECK(arena.AckOf(client, head) == 3);
+}
+
+namespace {
+
+// A player that sent `inputs` inputs and left, then a new connection that takes its number: what the head of
+// the new one says. `leave_with_the_last_input` sends the last input and leaves before the next tick.
+int64_t AckOfTheNextPlayer(bool leave_with_the_last_input) {
+    Arena arena;
+    ClientReplica& first = arena.AddClient();
+    arena.Join(first);
+    const uint32_t id = first.ConnectionId();
+    for (int i = 0; i < 3; ++i) {
+        Arena::Steer(first, Turn::Left);
+        arena.Step();
+    }
+    arena.Step(3);
+    if (leave_with_the_last_input) {
+        Arena::Steer(first, Turn::Left);
+    }
+    first.Disconnect();
+    arena.Step(10);
+    ClientReplica& second = arena.AddClient();
+    const EntityId head = arena.Join(second);
+    if (second.ConnectionId() != id || head.IsNull()) {
+        return -2; // the number was not reused: the test says nothing
+    }
+    return arena.AckOf(second, head);
+}
+
+} // namespace
+
+TESSERA_TEST(a_connection_that_takes_a_number_again_starts_at_zero) {
+    TESSERA_CHECK(AckOfTheNextPlayer(false) == 0);
+}
+
+TESSERA_TEST(an_input_that_comes_with_the_leaving_is_forgotten_too) {
+    TESSERA_CHECK(AckOfTheNextPlayer(true) == 0);
+}
