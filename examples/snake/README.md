@@ -90,7 +90,7 @@ shape of it:
   writes the number of the last input it used on the head of each player, in the property `ack` (see `schema.json` and
   `Game::AckOf`), and the client reads it back. So it is the time on the network both ways plus the time the server takes to get to the input: one
   tick or two (33 to 66 ms at 30 ticks a second). It is never close to zero, even with the server on the same machine. `avg` and
-  `worst` are over the last 120 round trips (about four seconds), and `lost` counts the inputs that were not answered in two seconds. There
+  `worst` are over the last 120 round trips (about four seconds), and `lost` counts the inputs sent during a stretch of two seconds or more with no ack at all (it is not a count of lost packets). There
   is no ping until there is a head to read it from. Because the schema has this property, the client and the server have to be built
   from the same version of the example: a server that was built before it refuses a client that was built after it, and the other way round.
 - **smoothing** is about the other snakes, which are drawn a few ticks in the past and blended between two states of the
@@ -108,7 +108,7 @@ image), and no line at all when that is 0. The numbers here only show the shape 
 
 `tps` is how many ticks a second the game really ran in that interval, `worst_gap_ms` the longest time between the starts of two ticks,
 `worst_sim_ms` the longest time the game itself took in a tick, and `late` how many ticks started more than one and a half periods
-(50 ms) after the one before. A server that keeps up says about 30, about 33, a few tenths of a millisecond and 0. The time that the
+(50 ms) after the one before. A server that keeps up says about 30, about 33, a few tenths of a millisecond (with a few players) and 0. The time that the
 network phase of a tick takes is not in `worst_sim_ms`; a long network phase shows only as a longer `worst_gap_ms`.
 
 ## What is here
