@@ -89,8 +89,8 @@ TESSERA_TEST(the_next_window_starts_clean) {
     // The first window: 31 steady ticks, from 0 to 999990 us.
     int64_t next = Run(pace, 0, 31);
     TESSERA_CHECK(pace.TakeLine(At(1'000'000), seconds(1)).has_value());
-    // The second: the first tick comes 90 ms after the last of the first window, and then 30 steady ones. That
-    // gap is the stall at the turn, and it belongs to this window.
+    // The second: the first tick comes 90 ms after the last of the first window, and then 30 steady ones.
+    // That gap is the stall at the turn, and it belongs to this window.
     next += 90'000 - kTick;
     next = Run(pace, next, 31);
     const std::optional<std::string> second = pace.TakeLine(At(next + 1'000'000), seconds(1));

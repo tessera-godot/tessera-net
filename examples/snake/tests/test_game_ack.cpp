@@ -55,8 +55,8 @@ TESSERA_TEST(ack_moves_with_each_input) {
         sent.push_back(Arena::Steer(client, i % 2 == 0 ? Turn::Left : Turn::Right));
         arena.Step();
         const int64_t seen = arena.AckOf(client, head);
-        // It is the number of one of the last inputs (or 0 at the start): an input is used by the next tick, and
-        // what that tick writes is read by the client a step later.
+        // It is the number of one of the last inputs (or 0 at the start): an input is used by the next tick,
+        // and what that tick writes is read by the client a step later.
         const bool recent = seen == 0 || seen == Game::AckOf(sent.back()) ||
                             (sent.size() >= 2 && seen == Game::AckOf(sent[sent.size() - 2])) ||
                             (sent.size() >= 3 && seen == Game::AckOf(sent[sent.size() - 3]));

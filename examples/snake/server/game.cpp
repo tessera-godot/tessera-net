@@ -471,7 +471,8 @@ bool Game::EntitiesMatchWorld() const {
         const auto& head = heads_->Columns(found->second.head.where.page);
         const uint32_t slot = found->second.head.where.slot;
         if (head.position_x[slot] != snake->head.x || head.position_z[slot] != snake->head.z ||
-            head.owner[slot] != player || head.score[slot] != snake->score || head.ack[slot] != AckFor(player)) {
+            head.owner[slot] != player || head.score[slot] != snake->score ||
+            head.ack[slot] != AckFor(player)) {
             return false;
         }
         // ...and one blip, at the rounded place, with the score and the name of the player.

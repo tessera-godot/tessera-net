@@ -32,7 +32,8 @@ private:
     double period_seconds_;
     std::optional<Clock::time_point> last_start_;
     Clock::time_point window_start_{};
-    Clock::time_point origin_{}; // where the first gap of the window starts: the last tick of the window before
+    // Where the first gap of the window starts: the last tick of the window before.
+    Clock::time_point origin_{};
     uint32_t ticks_ = 0;
     uint32_t gaps_ = 0;
     double worst_gap_seconds_ = 0.0;
