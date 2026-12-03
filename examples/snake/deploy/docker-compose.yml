@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+# The snake server as a Compose service, for Coolify or for `docker compose` on any machine:
+#
+#   docker compose -f examples/snake/deploy/docker-compose.yml up --build -d
+#
+# The game is UDP, and a reverse proxy such as the one in Coolify only handles HTTP, so this service has no domain and
+# no proxy labels: the port is published straight on the host.
+services:
+  snake-server:
+    build:
+      # Two folders up from this file's folder is the root of the repository, which the build needs.
+      context: ../../..
+      dockerfile: examples/snake/deploy/Dockerfile
+    restart: unless-stopped
+    ports:
+      # The /udp matters: without it Docker publishes TCP and nobody can connect. To use another port, change both
+      # numbers here and SNAKE_PORT below.
+      - "7777:7777/udp"
+    environment:
+      SNAKE_PORT: "7777"
+      SNAKE_MAX_PLAYERS: "${SNAKE_MAX_PLAYERS:-128}"
+      SNAKE_LOG_LEVEL: "${SNAKE_LOG_LEVEL:-info}"
+    stop_grace_period: 10s
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # The limits are several times what was seen with 128 bot clients on a development machine.
+    mem_limit: 256m
+    cpus: "1.0"
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
