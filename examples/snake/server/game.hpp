@@ -6,6 +6,7 @@
 
 #include "rules/input.hpp"
 #include "rules/world.hpp"
+#include "server/tick_pace.hpp"
 #include "snake_schema.hpp"
 #include "tessera/net/entity_table.hpp"
 #include "tessera/net/relevancy/relevancy_types.hpp"
@@ -33,6 +34,8 @@ struct GameOptions {
     uint32_t peak_kbps = 512;
     /// When above zero, the game asks the host to stop after this many ticks.
     uint64_t stop_after_ticks = 0;
+    /// When above zero, the game writes a line about how fast its ticks run this often, in seconds.
+    uint32_t pace_interval_seconds = 0;
 };
 
 class Game final : public tessera::server::IGameLogic {
@@ -166,6 +169,7 @@ private:
     std::map<PlayerId, uint8_t> acks_;
     std::vector<tessera::net::PendingMove> moves_;
     uint64_t ticks_ = 0;
+    std::optional<TickPace> pace_; // made when the game starts, once the tick rate is known
 };
 
 } // namespace snake

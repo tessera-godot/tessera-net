@@ -74,6 +74,7 @@ int main(int argc, char** argv) {
         Logger log(config.log_level, StdoutSink());
         tessera::net::EnetServerTransport transport({bind, config.port, config.max_players});
         options.stop_after_ticks = static_cast<uint64_t>(stop_after_seconds * config.tick_rate_hz);
+        options.pace_interval_seconds = config.summary_interval_s;
         snake::Game game(options);
         ServerHost host(config, game, transport, log, [&transport] { transport.Flush(); });
         const StopSignalsScope signals(host);

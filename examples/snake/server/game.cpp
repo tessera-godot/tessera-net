@@ -2,6 +2,7 @@
 #include "server/game.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -147,6 +148,7 @@ void Game::OnStart(tessera::server::ServerContext& context) {
                                     " Hz; a head could jump over a body)");
     }
     context_ = &context;
+    pace_.emplace(dt);
     world_ = std::make_unique<World>(options_.rules, options_.seed);
     heads_ = schema::MakeHeadTable(context.shard_id);
     segments_ = schema::MakeSegmentTable(context.shard_id);
@@ -158,6 +160,7 @@ void Game::OnStart(tessera::server::ServerContext& context) {
 }
 
 void Game::OnTick(double dt_seconds) {
+    const TickPace::Clock::time_point started = TickPace::Clock::now();
     // 1. What the callbacks queued: players that came and went. The entities are made and removed in this
     // function (the ones of the snakes that were born or died, after the step of the world below) and never
     // in a callback.
@@ -196,6 +199,13 @@ void Game::OnTick(double dt_seconds) {
     ++ticks_;
     if (options_.stop_after_ticks > 0 && ticks_ >= options_.stop_after_ticks) {
         context_->request_stop();
+    }
+    // The time this tick took, and the line about the pace when it is due.
+    const TickPace::Clock::time_point ended = TickPace::Clock::now();
+    pace_->Record(started, ended);
+    if (const std::optional<std::string> line =
+            pace_->TakeLine(ended, std::chrono::seconds(options_.pace_interval_seconds))) {
+        context_->log.Info(*line);
     }
 }
 
