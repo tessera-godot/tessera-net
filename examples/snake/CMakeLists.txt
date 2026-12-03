@@ -110,7 +110,7 @@ add_test(NAME snake_measure_smoke COMMAND snake_measure --players=8 --ticks=60 -
 
 # A server on a real port and a client for the terminal, only when ENet is wanted.
 if(SNAKE_WITH_ENET)
-    add_executable(snake_server server/main.cpp)
+    add_executable(snake_server server/main.cpp server/stop_signals.cpp)
     target_link_libraries(snake_server PRIVATE snake_game tessera_net_enet)
     snake_warnings(snake_server)
     add_executable(snake_terminal client/terminal.cpp)

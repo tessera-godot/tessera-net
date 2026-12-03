@@ -3,6 +3,7 @@
 // server/example/main.cpp: read the configuration, open a transport, build a `ServerHost` around the game,
 // run it.
 #include "server/game.hpp"
+#include "server/stop_signals.hpp"
 #include "tessera/net/transport/enet_transport.hpp"
 #include "tessera/server/log.hpp"
 #include "tessera/server/server_config.hpp"
@@ -16,6 +17,24 @@
 
 using namespace tessera::server;
 
+namespace {
+
+// Passes the stop signals to the host for as long as it lives; they are removed on every way out of the
+// scope, an exception included, before the host goes away.
+class StopSignalsScope {
+public:
+    explicit StopSignalsScope(ServerHost& host) {
+        snake::InstallStopSignals(host);
+    }
+    ~StopSignalsScope() {
+        snake::RemoveStopSignals();
+    }
+    StopSignalsScope(const StopSignalsScope&) = delete;
+    StopSignalsScope& operator=(const StopSignalsScope&) = delete;
+};
+
+} // namespace
+
 int main(int argc, char** argv) {
     std::vector<std::string_view> args;
     std::string bind;
@@ -27,7 +46,8 @@ int main(int argc, char** argv) {
             std::fputs(ConfigHelp().c_str(), stdout);
             std::fputs("\n  --seed=<n>        the seed of the world\n  --bind=<address>  listen on this "
                        "address only\n"
-                       "  --stop-after=<s>  stop by itself after this many seconds\n",
+                       "  --stop-after=<s>  stop by itself after this many seconds\n"
+                       "\nCtrl+C or SIGTERM stops it after the tick in progress.\n",
                        stdout);
             return 0;
         } else if (arg.starts_with("--seed=")) {
@@ -56,6 +76,7 @@ int main(int argc, char** argv) {
         options.stop_after_ticks = static_cast<uint64_t>(stop_after_seconds * config.tick_rate_hz);
         snake::Game game(options);
         ServerHost host(config, game, transport, log, [&transport] { transport.Flush(); });
+        const StopSignalsScope signals(host);
         log.Info("listening on port " + std::to_string(transport.Port()));
         return host.Run();
     } catch (const std::exception& error) {
