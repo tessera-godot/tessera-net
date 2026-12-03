@@ -208,6 +208,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   30 percent of what the client sends; the server tests, the extension tests and the headless Godot test cover the
   example's players and the two new calls.
 - Architecture decision record 0017, "Player input" (Accepted).
+- A Dockerfile and a Compose file for the snake server, in `examples/snake/deploy`, and a section of the example's README
+  that says how to run it with Docker or Coolify (the server has no authentication and no encryption, and the README says
+  so). The image is built from the source and runs as a user without privileges; it was built and run in Docker on Windows,
+  and it has not been run on Coolify yet.
+- `snake_server` now stops on SIGTERM and SIGINT (Linux) and on Ctrl+C and Ctrl+Break (Windows), after the tick in progress
+  and with code 0. Before, it was ended by the system, and as the main process of a container it ignored the SIGTERM of
+  `docker stop` until Docker killed it. The test `snake_server_stops_on_signal` runs the server and sends it the signal
+  (with `-DSNAKE_WITH_ENET=ON`).
 
 ### Changed
 - The schema of the snake example has a new property on `food`, so its hash is another one (`godot/snake_schema.gd` and the number

@@ -95,6 +95,8 @@ the middle.
   folder of this repository (a project that copies this example takes that folder along, or its own framework), and
   `tests/godot/`, which runs the Godot project in a Godot without a window.
 - `measure/`: a program that plays with bots and prints how long a tick takes and how much is sent.
+- `deploy/`: a `Dockerfile` that builds `snake_server` into an image, a Compose file to run it (for example on Coolify), and the two
+  small scripts the image uses to start the server and to check that its port is open.
 
 ## Build and test
 
@@ -121,6 +123,77 @@ registered by this project when you give `-DSNAKE_WITH_ENET=ON -DSNAKE_GODOT=<Go
 `-DSNAKE_EXTENSION_BUILD=<the extension folder of a build of this repository>`, for example
 `build/windows-msvc-extension-debug/extension`.
 
+## Run it on a server
+
+This is an early, unfinished framework. The server has **no authentication and no encryption**: anyone who can reach the
+port can join, and the players see each other's names. It starts with an empty world, and starting it again throws the match
+away. Use it for short tests with people you know, not as a public service.
+
+The image is built from the source, on the machine that runs it, and it builds only the server (not the Godot client). The
+build downloads packages and ENet, so that machine needs internet. We built and ran the image with Docker on Windows
+(`linux/amd64`) and played against it with the terminal client and with the Godot client; we have not run it on Coolify or on
+a server of our own yet, and we have not tried `arm64`.
+
+**With Docker only.** From the root of the repository:
+
+    docker build -f examples/snake/deploy/Dockerfile -t snake-server .
+    docker run --rm -p 7777:7777/udp snake-server
+
+The `/udp` matters: without it Docker publishes TCP, and nothing can connect. The log goes to the standard output, and one line
+a minute says how many players there are and how much is sent. The server is set with environment variables, all optional:
+
+| Variable | What it is | Default |
+|---|---|---|
+| `SNAKE_PORT` | the UDP port inside the container | `7777` |
+| `SNAKE_MAX_PLAYERS` | players at once | `128` |
+| `SNAKE_THREADS` | threads for parallel work | `1` |
+| `SNAKE_LOG_LEVEL` | `debug`, `info`, `warn` or `error` | `info` |
+| `SNAKE_SUMMARY_INTERVAL` | seconds between the summary lines, 0 turns them off | `60` |
+| `SNAKE_SEED` | the seed of the world | `1` |
+
+The speed of the game and the rules are not settings: they are numbers in `rules/rules.hpp`, built into the server, and the
+Godot client copies some of them. A value the server refuses (a port of `abc`, say) makes it print the name of the setting and
+exit with code 2, and a Compose service then restarts over and over, so look at the logs if it does not come up.
+
+**With Compose, or Coolify.** `deploy/docker-compose.yml` has one service that publishes `7777/udp` straight on the host, runs
+as a user without privileges on a read-only file system, and restarts by itself if the server exits. The reverse proxy of Coolify
+only speaks HTTP, so the service has no domain and no proxy settings. On a machine with Docker Compose:
+
+    docker compose -f examples/snake/deploy/docker-compose.yml up --build -d
+
+In Coolify the steps we expect to work are these (we have not tried them):
+
+1. Add a new resource from the repository (public or private) and choose the Docker Compose build pack.
+2. Set the base directory to `/` and the Docker Compose location to `/examples/snake/deploy/docker-compose.yml`. The build needs
+   the whole repository, and the Compose file finds it two folders above its own.
+3. Do not give the service a domain. Deploy, and look in the logs for `listening on port 7777`.
+
+If Coolify does not find the repository that way, the other route is the Dockerfile build pack: the Dockerfile at
+`/examples/snake/deploy/Dockerfile`, base directory `/`, and `7777:7777/udp` in the ports mappings.
+
+**The firewall** has to let `7777/udp` through in two places: the firewall of the server (`sudo ufw allow 7777/udp`, or what
+your system uses) and, with many hosting providers, the firewall or security group in the provider's own panel, which blocks
+everything by default. `docker ps` should show `0.0.0.0:7777->7777/udp`. UDP cannot be checked from outside with a plain
+`nc`, so the real test is to connect a client from another machine.
+
+**Connecting.** Use a client built from the same commit as the server, because the server and the client have to agree on the
+schema. Use the address of your server instead of `203.0.113.10`:
+
+    godot --path examples/snake/godot -- --host=203.0.113.10 --port=7777
+    snake_terminal --host=203.0.113.10 --port=7777 --bot
+
+**Stopping and logs.** `docker stop` sends SIGTERM; the server finishes the tick it is in, says `stopped` and exits with code 0.
+It took between 0.5 and 0.6 seconds in three tries, with Docker Desktop on Windows. The same stop works outside Docker (SIGTERM
+or SIGINT on Linux, Ctrl+Break on Windows, which is what the test of the server sends), and `snake_server --stop-after=<seconds>`
+makes it stop by itself.
+
+The container checks, every 30 seconds, that the server has a UDP socket open on its port. That tells that the server is
+running and got as far as opening the port; it does not tell that the game is advancing or that the port can be reached from
+outside, and Docker does not restart a container for failing it, so the connection from a client is the real test.
+
+One server runs one match, with 128 players at most by default. How much load it takes was measured on a development machine,
+not on a server: see `docs/known-gaps.md` and `measure/`.
+
 ## What has been tried
 
 The server side was built and tested on Windows (Visual Studio 2022) and in a Linux container (gcc and clang). The two
@@ -136,3 +209,5 @@ screenshots showed the wide snakes, the pieces that stand out and the wider came
 that run, so that the snakes were large at once). The moment when a piece stops standing out was not seen in a window, and nobody
 has played with the growth yet: the sizes, the colors of the food, how the collisions with wide snakes feel, and the twenty seconds
 are starting values to tune.
+
+The server was built into an image and run in Docker on Windows, where a bot client and a Godot client without a window played against it, and `docker stop` ended it in about half a second.
