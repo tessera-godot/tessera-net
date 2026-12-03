@@ -160,10 +160,10 @@ void Game::OnStart(tessera::server::ServerContext& context) {
 }
 
 void Game::OnTick(double dt_seconds) {
-    const TickPace::Clock::time_point started = TickPace::Clock::now();
     // 1. What the callbacks queued: players that came and went. The entities are made and removed in this
     // function (the ones of the snakes that were born or died, after the step of the world below) and never
     // in a callback.
+    const TickPace::Clock::time_point started = TickPace::Clock::now(); // for the line about the pace
     for (const Command& command : commands_) {
         if (command.kind == Command::Kind::Join) {
             world_->AddPlayer(command.player);
