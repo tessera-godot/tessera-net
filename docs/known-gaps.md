@@ -56,15 +56,17 @@ snake sees the same window.
 
 | Players, starting score | Command | Sent to each player | `Step`, 99th percentile | Heads, segments, food at the end |
 |---|---|---|---|---|
-| 32, 60 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=60` | 42.2 kbps | 2.0 ms | 31, 759, 4,023 |
-| 128, 60 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=60` | 94.1 kbps | 15.2 ms | 120, 2,961, 5,430 |
-| 128, 150 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=150` | 220.8 kbps | 31.0 ms | 110, 7,497, 7,991 |
-| 32, 1024 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=1024` | 234.7 kbps | 9.1 ms | 22, 2,816, 7,994 |
+| 32, 60 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=60` | 42.5 kbps | 2.0 ms | 31, 759, 4,023 |
+| 128, 60 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=60` | 94.8 kbps | 15.2 ms | 120, 2,961, 5,430 |
+| 128, 150 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=150` | 221.2 kbps | 31.0 ms | 110, 7,497, 7,991 |
+| 32, 1024 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=1024` | 235.1 kbps | 9.1 ms | 22, 2,816, 7,994 |
 
 These numbers are higher than the ones this table had before, and most of that is not the growth. The body that follows the path of the
 head (so that a snake that coils keeps moving) made every segment move and be sent: the same commands with the program of that time gave
 29.2, 65.1 and 147.8 kbps for the first three rows, before the body followed the path, and 44.1, 91.2 and 217.9 kbps after it and before the snakes grew.
-The growth itself is between -4 and +3 percent of that (42.2, 94.1 and 220.8 kbps).
+The growth itself is between -4 and +3 percent of that (42.2, 94.1 and 220.8 kbps). The table above also has the `ack` property
+of the head, which the client uses to measure its ping: it added about 0.7 percent for the first two rows and 0.2 percent for the
+last two (42.2, 94.1, 220.8 and 234.7 kbps without it). The times in the table were measured before that, and not again.
 
 A tick is 33.3 ms at 30 ticks a second, so the third row leaves little room. In a world 80 m across with 128 players
 (`--half-size=40 --score=30`), crowded on purpose, the snakes grow so wide that almost all of them die, and the game would have to make the

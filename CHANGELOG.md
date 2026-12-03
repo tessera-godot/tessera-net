@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- The head of a snake in `examples/snake` has a new property, `ack`: the server writes on it the number of the last input it
+  used for that player, and the client reads it back to measure the round trip of its inputs. The client shows the average and
+  the worst of the last 120 round trips, the counters of the smoothing and of the prediction, in the line of `--stats` and on `F3`.
+  The schema of the example changed, so a client and a server have to be built from the same version.
+- `snake_server` writes a `pace` line next to the `summary` line, with the ticks a second that really ran, the longest time between
+  two ticks, the longest time the game took in a tick, and how many ticks were late.
 - `tessera_schema generate --check`, with the same arguments as `generate`: it says, for each output, whether the file is
   what the tool makes from the schema now (`up to date`), or is different or missing, and writes nothing (not a file, not
   a folder, not a temporary file). A file that is not up to date is reported with the command that makes it again, and

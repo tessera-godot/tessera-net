@@ -22,6 +22,9 @@ func _initialize() -> void:
 	_check_growth()
 	_check_name_file()
 	_check_reconnection()
+	_check_ping()
+	_check_stats_line()
+	_check_ping_in_main()
 	_check_scene()
 	_check_scores_in_main()
 	await _check_screens()
@@ -244,6 +247,121 @@ func _check_reconnection() -> void:
 	_check("a dropped connection is tried again unless it was left on purpose", SnakeLogic.wants_reconnect(TesseraClient.State.DISCONNECTED, false) and not SnakeLogic.wants_reconnect(TesseraClient.State.DISCONNECTED, true) and not SnakeLogic.wants_reconnect(TesseraClient.State.REJECTED, false) and SnakeLogic.reconnect_text(3.0, 2) == "reconnecting in 3 s (attempt 2)" and SnakeLogic.retry_is_due(1000, 1500) and not SnakeLogic.retry_is_due(-1, 1500) and SnakeLogic.retry_deadline(100, 1.5) == 1600 and _near(SnakeLogic.retry_seconds_left(1600, 100), 1.5))
 
 
+# The same table as the test of the server (Game::AckOf), with the sequence number on the left.
+const ACK_TABLE := [[0, 0], [1, 1], [2, 2], [255, 255], [256, 1], [257, 2], [510, 255], [511, 1], [4294967295, 255]]
+
+
+func _check_ping() -> void:
+	var table_ok := true
+	for pair in ACK_TABLE:
+		table_ok = table_ok and SnakeLogic.ack_of(pair[0]) == pair[1]
+	var never_zero := true
+	for sequence in range(1, 100001):
+		never_zero = never_zero and SnakeLogic.ack_of(sequence) != 0
+	_check("ack_of gives the table of the server and never 0 for an input", table_ok and never_zero)
+	# One round trip: inputs 1, 2 and 3 go out at 0, 33 and 66 ms, and the head says 1 at 50 ms.
+	var ping := PingTracker.new()
+	ping.sent(1, 0)
+	ping.sent(2, 33)
+	ping.sent(3, 66)
+	var first := ping.acked(1, 50)
+	_check("an ack gives the round trip of its input", first == 50 and ping.count() == 1 and _near(ping.average_ms(), 50.0) and ping.worst_ms() == 50, "%d, %d samples, %s, worst %d" % [first, ping.count(), ping.average_ms(), ping.worst_ms()])
+	# The ack of 3 at 120 ms: 54 ms, and 2 goes away with no sample and no loss.
+	var second := ping.acked(3, 120)
+	_check("a later ack measures its own input and drops the older ones without counting them lost", second == 54 and ping.count() == 2 and _near(ping.average_ms(), 52.0) and ping.worst_ms() == 54 and ping.pending_count() == 0 and ping.lost == 0, "%d, %d samples, %s, worst %d, %d pending, %d lost" % [second, ping.count(), ping.average_ms(), ping.worst_ms(), ping.pending_count(), ping.lost])
+	_check("the same ack read again measures nothing", ping.acked(3, 130) == -1 and ping.count() == 2)
+	_check("an ack that is 0 or matches no input measures nothing", ping.acked(9, 140) == -1 and ping.acked(0, 140) == -1 and ping.count() == 2)
+	# Lost: input 4 goes out at 200 ms and waits.
+	ping.sent(4, 200)
+	ping.expire(2100)
+	ping.expire(2200)
+	var kept: bool = ping.lost == 0 and ping.pending_count() == 1
+	ping.expire(2201)
+	_check("an input that waits for more than 2 s is given up as lost, and not before", kept and ping.lost == 1 and ping.pending_count() == 0, "%d lost, %d pending" % [ping.lost, ping.pending_count()])
+	# The numbers go round: 256 has the ack of 1, and the newest input with an ack is the one that is measured.
+	var round_trip := PingTracker.new()
+	round_trip.sent(1, 0)
+	round_trip.sent(256, 10)
+	var wrapped := round_trip.acked(1, 60)
+	_check("when the numbers go round the newest input with that ack is the one measured", wrapped == 50 and round_trip.pending_count() == 0, "%d, %d pending" % [wrapped, round_trip.pending_count()])
+	# The window: one slow sample, then 130 of 40 ms. The slow one is out of the 120 that count.
+	var window := PingTracker.new()
+	window.sent(1, 0)
+	window.acked(1, 900)
+	for sequence in range(2, 132):
+		window.sent(sequence, sequence * 100)
+		window.acked(SnakeLogic.ack_of(sequence), sequence * 100 + 40)
+	_check("the average and the worst value are made from the last 120 round trips", window.count() == 120 and window.worst_ms() == 40 and _near(window.average_ms(), 40.0), "%d samples, worst %d, average %s" % [window.count(), window.worst_ms(), window.average_ms()])
+	# An input below 1 is refused.
+	var refused := PingTracker.new()
+	refused.sent(0, 5)
+	refused.sent(-3, 5)
+	# The ack that was read last is not measured again, even when an input with the same ack is still waiting
+	# (the numbers go round: 256 has the ack of 1).
+	var again := PingTracker.new()
+	again.sent(1, 0)
+	_check("the first ack is measured", again.acked(1, 40) == 40)
+	for sequence in range(2, 257):
+		again.sent(sequence, 100)
+	_check("the same ack read again measures nothing even when an input with that ack waits", again.acked(1, 200) == -1 and again.count() == 1)
+	# The oldest input goes when more than 300 wait, and the newest stay: 301 inputs at their own number in ms.
+	var evicting := PingTracker.new()
+	for sequence in range(1, 302):
+		evicting.sent(sequence, sequence)
+	_check("when more than 300 wait the oldest goes and the newest is measured", evicting.acked(SnakeLogic.ack_of(301), 400) == 99 and evicting.pending_count() == 0, "%d" % evicting.acked(SnakeLogic.ack_of(301), 400))
+	_check("an input number below 1 is not kept", refused.pending_count() == 0 and refused.acked(1, 10) == -1 and refused.acked(0, 10) == -1)
+	# clear_pending keeps what was measured and the lost; reset keeps nothing, and the ack that was the last measures again.
+	var kept_track := PingTracker.new()
+	kept_track.sent(1, 0)
+	kept_track.acked(1, 30)
+	kept_track.sent(2, 100)
+	kept_track.expire(3000)
+	kept_track.sent(3, 3100)
+	kept_track.clear_pending()
+	_check("clearing what waits keeps the samples and the lost", kept_track.pending_count() == 0 and kept_track.count() == 1 and kept_track.lost == 1 and kept_track.acked(3, 3200) == -1)
+	kept_track.reset()
+	kept_track.sent(1, 0)
+	_check("a reset forgets everything, the last ack included", kept_track.count() == 0 and _near(kept_track.average_ms(), -1.0) and kept_track.worst_ms() == -1 and kept_track.lost == 0 and kept_track.acked(1, 20) == 20)
+	# At most 300 inputs wait.
+	var many := PingTracker.new()
+	for sequence in range(1, 302):
+		many.sent(sequence, 0)
+	_check("at most 300 inputs wait for their answer, the oldest goes", many.pending_count() == 300, "%d" % many.pending_count())
+
+
+func _check_stats_line() -> void:
+	var fields := {"state": "alive", "heads": 3, "segments": 40, "food": 12, "blips": 3, "own_head": 17, "name": "Ana", "fps": 60, "ping": {"samples": 120, "avg": 48.3, "worst": 95, "lost": 2}, "smoothing": {"stalls": 4, "gap_holds": 9, "resyncs": 1, "lag_ticks": 2.1}, "prediction": {"state": "active", "last_error": 0.012, "reconciliations": 3600, "snaps": 0}}
+	var expected := "stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, reconciliations 3600, snaps 0"
+	var line := SnakeLogic.stats_line(fields)
+	_check("the line of statistics has the counts, the ping, the smoothing and the prediction", line == expected, line)
+	# An average of 48.6 rounds up, it is not cut.
+	fields["ping"]["avg"] = 48.6
+	_check("the average of the ping is rounded, not cut", SnakeLogic.stats_line(fields).contains("ping avg 49 ms,"), SnakeLogic.stats_line(fields))
+	fields["ping"] = {"samples": 0, "avg": -1.0, "worst": -1, "lost": 0}
+	_check("with no samples the ping group says so", SnakeLogic.stats_line(fields).contains(" | ping -- ms (no samples yet) | smoothing "), SnakeLogic.stats_line(fields))
+	var empty := SnakeLogic.stats_line({})
+	_check("an empty dictionary gives a line of zeros, not an error", empty.begins_with("stats: ") and empty.contains("heads 0, segments 0, food 0, blips 0, own head -1") and empty.contains("ping -- ms (no samples yet)") and empty.contains("stalls 0, gap_holds 0, resyncs 0, lag 0.0 ticks") and empty.contains("reconciliations 0, snaps 0"), empty)
+	_check("the line has three separators and one row", line.count(" | ") == 3 and not line.contains("\n") and empty.count(" | ") == 3 and not empty.contains("\n"))
+
+
+func _check_ping_in_main() -> void:
+	# main.gd is not in the tree here, so nothing connects: the times are given, no clock is read.
+	var main := (load("res://main.tscn") as PackedScene).instantiate()
+	var tracker = main.get("ping")
+	var wired: bool = tracker is PingTracker and main.has_method("note_input_sent") and main.has_method("note_ack")
+	_check("main keeps a tracker of the round trips and can be told when an input went out and which ack was read", wired)
+	if wired:
+		var line: String = main.stats_text()
+		_check("the statistics of a client that has not connected say there are no samples, and show the smoothing and the prediction", line.contains("ping -- ms (no samples yet)") and line.contains("smoothing stalls") and line.contains("prediction "), line)
+		main.note_input_sent(5, 1000)
+		main.note_ack(SnakeLogic.ack_of(5), 1050)
+		_check("an input that went out at 1000 ms and was acked at 1050 ms is a round trip of 50 ms", main.ping.count() == 1 and _near(main.ping.average_ms(), 50.0), "%d samples, average %s" % [main.ping.count(), main.ping.average_ms()])
+		_check("the statistics show the round trip", main.stats_text().contains("ping avg 50 ms, worst 50 ms, lost 0 (1 sample)"), main.stats_text())
+		main._forget_entities()
+		_check("a lost connection forgets the round trips", main.ping.count() == 0)
+	main.free()
+
+
 func _check_scene() -> void:
 	var scene := load("res://main.tscn") as PackedScene
 	var main := scene.instantiate() if scene != null else null
@@ -282,12 +400,13 @@ var player_name_text := 'Ana'
 var connection_line := ''
 var show_stats := false
 var entries := []
+var stats := ''
 func blip_entries() -> Array:
 	return entries
 func view_rect() -> Rect2:
 	return Rect2(-23, -13, 46, 26)
 func stats_text() -> String:
-	return ''
+	return stats
 """ % [score, own_owner, head]
 	script.reload()
 	var node := Node.new()
@@ -310,6 +429,14 @@ func _check_screens() -> void:
 	hud.update_from(fake)
 	var built: bool = hud.rows.size() == SnakeLogic.LEADERBOARD_LINES
 	_check("the leaderboard has ten lines and marks the line of the player", built and hud.highlighted_rows() == [0] and hud.row_names[0].text == "Zed" and hud.row_names[1].text == "Player 10", str(hud.highlighted_rows()))
+	# The statistics are shown one group to a line, and only when they are asked for.
+	fake.stats = "a | b | c"
+	hud.update_from(fake)
+	var hidden: bool = hud.stats_label.text == ""
+	fake.show_stats = true
+	hud.update_from(fake)
+	_check("the statistics on the screen have one group on each line, and show only when asked", hidden and hud.stats_label.text == "a\nb\nc", hud.stats_label.text)
+	fake.show_stats = false
 	# The minimap: five snakes give five dots.
 	var minimap := Control.new()
 	minimap.set_script(load("res://minimap.gd"))

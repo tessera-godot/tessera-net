@@ -4,7 +4,7 @@ extends RefCounted
 
 ## The fingerprint of the whole schema file: the number TesseraSchema.get_hash() gives for the schema that
 ## create() makes. It is a signed 64-bit integer, so it can be negative.
-const HASH: int = 5855439751765611576
+const HASH: int = -6427227441279605156
 
 # The head of a snake, which the player steers.
 const TYPE_HEAD := 1
@@ -25,6 +25,7 @@ static func create() -> TesseraSchema:
 		{"name": "heading", "kind": "angle", "bits": 10},  # Radians.
 		{"name": "owner", "kind": "integer", "min": 0, "max": 65535, "signed": false},
 		{"name": "score", "kind": "integer", "min": 0, "max": 65535, "signed": false},
+		{"name": "ack", "kind": "integer", "min": 0, "max": 255, "signed": false},  # The input the server last used for this player (see Game::AckOf), 0 before the first.
 	])
 	_add_type(schema, TYPE_SEGMENT, "segment", [
 		{"name": "position", "kind": "position", "step": 0.05, "range": 256.0},

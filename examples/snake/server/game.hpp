@@ -6,6 +6,7 @@
 
 #include "rules/input.hpp"
 #include "rules/world.hpp"
+#include "server/tick_pace.hpp"
 #include "snake_schema.hpp"
 #include "tessera/net/entity_table.hpp"
 #include "tessera/net/relevancy/relevancy_types.hpp"
@@ -33,6 +34,8 @@ struct GameOptions {
     uint32_t peak_kbps = 512;
     /// When above zero, the game asks the host to stop after this many ticks.
     uint64_t stop_after_ticks = 0;
+    /// When above zero, the game writes a line about how fast its ticks run this often, in seconds.
+    uint32_t pace_interval_seconds = 0;
 };
 
 class Game final : public tessera::server::IGameLogic {
@@ -83,6 +86,12 @@ public:
 
     explicit Game(GameOptions options = {});
 
+    /// What the head of a player carries to say which input the server last used: 1 to 255, going round, and
+    /// 0 only before the first input. The number of an input is the one the client got when it sent it.
+    static constexpr uint8_t AckOf(uint32_t sequence) noexcept {
+        return sequence == 0 ? uint8_t{0} : static_cast<uint8_t>((sequence - 1) % 255 + 1);
+    }
+
     tessera::server::WorldSetup DescribeWorld() override;
     void OnStart(tessera::server::ServerContext& context) override;
     void OnTick(double dt_seconds) override;
@@ -127,6 +136,7 @@ private:
         PlayerId player;
     };
 
+    uint8_t AckFor(PlayerId player) const;
     void ApplyEvents();
     void CreateEntities(PlayerId player);
     void DestroyEntities(PlayerId player);
@@ -153,8 +163,13 @@ private:
     // The name each connection gave, packed as the rules do it. It stays for as long as the connection does,
     // through the deaths of the snake of the player.
     std::map<PlayerId, uint64_t> names_;
+    // The `AckOf` of the last input of each connection that came in since the last tick, and the one that is
+    // on its head: the first is taken in at the start of a tick, so that the second only changes there.
+    std::map<PlayerId, uint8_t> incoming_acks_;
+    std::map<PlayerId, uint8_t> acks_;
     std::vector<tessera::net::PendingMove> moves_;
     uint64_t ticks_ = 0;
+    std::optional<TickPace> pace_; // made when the game starts, once the tick rate is known
 };
 
 } // namespace snake

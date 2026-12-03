@@ -16,6 +16,7 @@ const INTERPOLATION_SNAP_DISTANCE := 2.5
 const OWN_BODY_LAGS := false
 
 var client := TesseraClient.new()
+var ping := PingTracker.new()  # the full round trip of our inputs, as the head says (see _read_ack)
 var state := SnakeLogic.State.MENU
 var entities := {}  # entity id -> {"kind": SnakeLogic.KIND_*, "owner": int}
 var blips := {}  # owner_id -> entity id of its blip, one for each snake that is alive
@@ -125,6 +126,7 @@ func _process(delta: float) -> void:
 	if SnakeLogic.retry_is_due(retry_at, now):
 		retry_at = -1
 		_try_to_connect()
+	_read_ack(now)
 	_refresh_blip_scores()
 	_send_input(delta)
 	_follow_own_head(delta)
@@ -150,7 +152,32 @@ func _send_input(delta: float) -> void:
 	var turn := forced_turn
 	if turn < 0:
 		turn = SnakeLogic.steer_byte(last_heading, _wanted_direction())
-	client.send_input(SnakeLogic.name_input(turn, "" if name_is_confirmed() else player_name_text))
+	var sequence := client.send_input(SnakeLogic.name_input(turn, "" if name_is_confirmed() else player_name_text))
+	if sequence > 0:
+		note_input_sent(sequence, Time.get_ticks_msec())
+
+
+# The server writes on the head of each player the number of the input it last used (see Game::AckOf), so the round trip
+# of an input is the time from sending it to reading its number there. Besides the network both ways it includes up to two
+# ticks of the server (33 to 66 ms at 30 Hz): the wait for the tick that uses the input, and the one before that. Nothing
+# can be read while there is no head, so then nothing waits.
+func _read_ack(now: int) -> void:
+	if own_head < 0:
+		return
+	var ack = client.get_property(own_head, "ack")
+	if ack != null:
+		note_ack(int(ack), now)
+	ping.expire(now)
+
+
+# An input with this number went out at this time, in ms of Time.get_ticks_msec().
+func note_input_sent(sequence: int, now_ms: int) -> void:
+	ping.sent(sequence, now_ms)
+
+
+# The head says this ack at this time.
+func note_ack(ack: int, now_ms: int) -> void:
+	ping.acked(ack, now_ms)
 
 
 # Where the player wants the snake to go, as a direction on the ground. The keys come first: W, A, S and D (or the arrows)
@@ -278,6 +305,7 @@ func _on_entity_appeared(id: int) -> void:
 	elif kind == SnakeLogic.KIND_HEAD and mine:
 		own_head = id
 		state = SnakeLogic.State.ALIVE
+		ping.clear_pending()
 		# The prediction needs the heading as well as the position, because the head turns. It starts with the first
 		# state that arrives after this, which the server sends as soon as it has an input to confirm.
 		if client.set_prediction(id, PackedStringArray(["position", "heading"]), SnakeLogic.predict) != OK:
@@ -297,6 +325,7 @@ func _on_entity_removed(id: int) -> void:
 	elif id == own_head:
 		# The head of your snake is gone: it died. The server does not say why, and makes a new one a moment later.
 		own_head = -1
+		ping.clear_pending()
 		client.clear_prediction()
 		state = SnakeLogic.State.DEAD
 
@@ -334,6 +363,7 @@ func _forget_entities() -> void:
 	blip_scores.clear()
 	own_head = -1
 	own_blip = -1
+	ping.reset()
 	if state != SnakeLogic.State.MENU:
 		state = SnakeLogic.State.CONNECTING
 
@@ -414,14 +444,15 @@ func state_name() -> String:
 	return SnakeLogic.State.keys()[state].to_lower()
 
 
-# One line about the client, for --stats and for F3 on the screen.
+# One line about the client, for --stats and for F3 on the screen (SnakeLogic.stats_line says how it looks).
 func stats_text() -> String:
 	var counts := counts_by_kind()
-	var prediction := client.get_prediction_stats()
 	var shown_name := ""
 	if own_blip >= 0:
 		shown_name = SnakeLogic.decode_name(int(client.get_property(own_blip, "name")))
-	return "stats: %s, heads %d, segments %d, food %d, blips %d, own head %d, name %s, predicting %s, last_error %.3f, snaps %d, fps %d" % [
-		state_name(), counts[SnakeLogic.KIND_HEAD], counts[SnakeLogic.KIND_SEGMENT], counts[SnakeLogic.KIND_FOOD],
-		counts[SnakeLogic.KIND_BLIP], own_head, shown_name, "active" if client.is_predicting() else "off",
-		prediction["last_error"], prediction["snaps"], Engine.get_frames_per_second()]
+	return SnakeLogic.stats_line({
+		"state": state_name(), "heads": counts[SnakeLogic.KIND_HEAD], "segments": counts[SnakeLogic.KIND_SEGMENT],
+		"food": counts[SnakeLogic.KIND_FOOD], "blips": counts[SnakeLogic.KIND_BLIP], "own_head": own_head,
+		"name": shown_name, "fps": Engine.get_frames_per_second(),
+		"ping": {"samples": ping.count(), "avg": ping.average_ms(), "worst": ping.worst_ms(), "lost": ping.lost},
+		"smoothing": client.get_interpolation_stats(), "prediction": client.get_prediction_stats()})
