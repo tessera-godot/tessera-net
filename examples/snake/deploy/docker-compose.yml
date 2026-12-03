@@ -20,6 +20,9 @@ services:
       SNAKE_PORT: "7777"
       SNAKE_MAX_PLAYERS: "${SNAKE_MAX_PLAYERS:-128}"
       SNAKE_LOG_LEVEL: "${SNAKE_LOG_LEVEL:-info}"
+      SNAKE_THREADS: "${SNAKE_THREADS:-1}"
+      SNAKE_SUMMARY_INTERVAL: "${SNAKE_SUMMARY_INTERVAL:-60}"
+      SNAKE_SEED: "${SNAKE_SEED:-}"
     stop_grace_period: 10s
     read_only: true
     cap_drop:

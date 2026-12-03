@@ -42,7 +42,8 @@ LABEL org.opencontainers.image.title="snake-server" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 # The server does not run as root and writes nothing to disk: it logs to the standard output.
-RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin snake
+RUN groupadd --gid 10001 snake \
+    && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin snake
 
 COPY --from=build /build/snake_server /usr/local/bin/snake_server
 COPY --chmod=0755 examples/snake/deploy/entrypoint.sh examples/snake/deploy/healthcheck.sh /usr/local/bin/
