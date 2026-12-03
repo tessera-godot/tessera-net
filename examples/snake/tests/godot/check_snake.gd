@@ -22,6 +22,7 @@ func _initialize() -> void:
 	_check_growth()
 	_check_name_file()
 	_check_reconnection()
+	_check_ping()
 	_check_scene()
 	_check_scores_in_main()
 	await _check_screens()
@@ -242,6 +243,75 @@ func _check_name_file() -> void:
 func _check_reconnection() -> void:
 	_check("the waits between tries grow and stop growing", _near(SnakeLogic.reconnect_delay(1, 0.5), 0.5) and _near(SnakeLogic.reconnect_delay(3, 0.5), 2.0) and _near(SnakeLogic.reconnect_delay(30, 0.5), 5.0) and SnakeLogic.parse_port("0") == -1 and SnakeLogic.parse_port("7777") == 7777)
 	_check("a dropped connection is tried again unless it was left on purpose", SnakeLogic.wants_reconnect(TesseraClient.State.DISCONNECTED, false) and not SnakeLogic.wants_reconnect(TesseraClient.State.DISCONNECTED, true) and not SnakeLogic.wants_reconnect(TesseraClient.State.REJECTED, false) and SnakeLogic.reconnect_text(3.0, 2) == "reconnecting in 3 s (attempt 2)" and SnakeLogic.retry_is_due(1000, 1500) and not SnakeLogic.retry_is_due(-1, 1500) and SnakeLogic.retry_deadline(100, 1.5) == 1600 and _near(SnakeLogic.retry_seconds_left(1600, 100), 1.5))
+
+
+# The same table as the test of the server (Game::AckOf), with the sequence number on the left.
+const ACK_TABLE := [[0, 0], [1, 1], [2, 2], [255, 255], [256, 1], [257, 2], [510, 255], [511, 1], [4294967295, 255]]
+
+
+func _check_ping() -> void:
+	var table_ok := true
+	for pair in ACK_TABLE:
+		table_ok = table_ok and SnakeLogic.ack_of(pair[0]) == pair[1]
+	var never_zero := true
+	for sequence in range(1, 100001):
+		never_zero = never_zero and SnakeLogic.ack_of(sequence) != 0
+	_check("ack_of gives the table of the server and never 0 for an input", table_ok and never_zero)
+	# One round trip: inputs 1, 2 and 3 go out at 0, 33 and 66 ms, and the head says 1 at 50 ms.
+	var ping := PingTracker.new()
+	ping.sent(1, 0)
+	ping.sent(2, 33)
+	ping.sent(3, 66)
+	var first := ping.acked(1, 50)
+	_check("an ack gives the round trip of its input", first == 50 and ping.count() == 1 and _near(ping.average_ms(), 50.0) and ping.worst_ms() == 50, "%d, %d samples, %s, worst %d" % [first, ping.count(), ping.average_ms(), ping.worst_ms()])
+	# The ack of 3 at 120 ms: 54 ms, and 2 goes away with no sample and no loss.
+	var second := ping.acked(3, 120)
+	_check("a later ack measures its own input and drops the older ones without counting them lost", second == 54 and ping.count() == 2 and _near(ping.average_ms(), 52.0) and ping.worst_ms() == 54 and ping.pending_count() == 0 and ping.lost == 0, "%d, %d samples, %s, worst %d, %d pending, %d lost" % [second, ping.count(), ping.average_ms(), ping.worst_ms(), ping.pending_count(), ping.lost])
+	_check("the same ack read again measures nothing", ping.acked(3, 130) == -1 and ping.count() == 2)
+	_check("an ack that is 0 or matches no input measures nothing", ping.acked(9, 140) == -1 and ping.acked(0, 140) == -1 and ping.count() == 2)
+	# Lost: input 4 goes out at 200 ms and waits.
+	ping.sent(4, 200)
+	ping.expire(2100)
+	ping.expire(2200)
+	var kept: bool = ping.lost == 0 and ping.pending_count() == 1
+	ping.expire(2201)
+	_check("an input that waits for more than 2 s is given up as lost, and not before", kept and ping.lost == 1 and ping.pending_count() == 0, "%d lost, %d pending" % [ping.lost, ping.pending_count()])
+	# The numbers go round: 256 has the ack of 1, and the newest input with an ack is the one that is measured.
+	var round_trip := PingTracker.new()
+	round_trip.sent(1, 0)
+	round_trip.sent(256, 10)
+	var wrapped := round_trip.acked(1, 60)
+	_check("when the numbers go round the newest input with that ack is the one measured", wrapped == 50 and round_trip.pending_count() == 0, "%d, %d pending" % [wrapped, round_trip.pending_count()])
+	# The window: one slow sample, then 130 of 40 ms. The slow one is out of the 120 that count.
+	var window := PingTracker.new()
+	window.sent(1, 0)
+	window.acked(1, 900)
+	for sequence in range(2, 132):
+		window.sent(sequence, sequence * 100)
+		window.acked(SnakeLogic.ack_of(sequence), sequence * 100 + 40)
+	_check("the average and the worst value are made from the last 120 round trips", window.count() == 120 and window.worst_ms() == 40 and _near(window.average_ms(), 40.0), "%d samples, worst %d, average %s" % [window.count(), window.worst_ms(), window.average_ms()])
+	# An input below 1 is refused.
+	var refused := PingTracker.new()
+	refused.sent(0, 5)
+	refused.sent(-3, 5)
+	_check("an input number below 1 is not kept", refused.pending_count() == 0 and refused.acked(1, 10) == -1 and refused.acked(0, 10) == -1)
+	# clear_pending keeps what was measured and the lost; reset keeps nothing, and the ack that was the last measures again.
+	var kept_track := PingTracker.new()
+	kept_track.sent(1, 0)
+	kept_track.acked(1, 30)
+	kept_track.sent(2, 100)
+	kept_track.expire(3000)
+	kept_track.sent(3, 3100)
+	kept_track.clear_pending()
+	_check("clearing what waits keeps the samples and the lost", kept_track.pending_count() == 0 and kept_track.count() == 1 and kept_track.lost == 1 and kept_track.acked(3, 3200) == -1)
+	kept_track.reset()
+	kept_track.sent(1, 0)
+	_check("a reset forgets everything, the last ack included", kept_track.count() == 0 and _near(kept_track.average_ms(), -1.0) and kept_track.worst_ms() == -1 and kept_track.lost == 0 and kept_track.acked(1, 20) == 20)
+	# At most 300 inputs wait.
+	var many := PingTracker.new()
+	for sequence in range(1, 302):
+		many.sent(sequence, 0)
+	_check("at most 300 inputs wait for their answer, the oldest goes", many.pending_count() == 300, "%d" % many.pending_count())
 
 
 func _check_scene() -> void:

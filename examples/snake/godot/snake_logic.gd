@@ -344,3 +344,9 @@ static func reconnect_text(seconds_left: float, attempt: int) -> String:
 # did not refuse it on purpose.
 static func wants_reconnect(state: int, left_on_purpose: bool) -> bool:
 	return state == TesseraClient.State.DISCONNECTED and not left_on_purpose
+
+
+# What the server writes on the head of a player for the input with this sequence number: 1 to 255, going round, and
+# 0 only for no input at all. It has to be the same as Game::AckOf in examples/snake/server/game.hpp.
+static func ack_of(sequence: int) -> int:
+	return 0 if sequence <= 0 else (sequence - 1) % 255 + 1
