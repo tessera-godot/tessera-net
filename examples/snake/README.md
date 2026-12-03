@@ -130,7 +130,8 @@ port can join, and the players see each other's names. It starts with an empty w
 away. Use it for short tests with people you know, not as a public service.
 
 The image is built from the source, on the machine that runs it, and it builds only the server (not the Godot client). The
-build downloads packages and ENet, so that machine needs internet. We built and ran the image with Docker on Windows
+build needs BuildKit (the default in Docker Desktop and in Docker 23 and later) and downloads packages and ENet, so that
+machine needs internet. We built and ran the image with Docker on Windows
 (`linux/amd64`) and played against it with the terminal client and with the Godot client; we have not run it on Coolify or on
 a server of our own yet, and we have not tried `arm64`.
 
@@ -146,10 +147,15 @@ a minute says how many players there are and how much is sent. The server is set
 |---|---|---|
 | `SNAKE_PORT` | the UDP port inside the container | `7777` |
 | `SNAKE_MAX_PLAYERS` | players at once | `128` |
-| `SNAKE_THREADS` | threads for parallel work | `1` |
+| `SNAKE_THREADS` | threads for parallel work, 1 to 16 | `1` |
 | `SNAKE_LOG_LEVEL` | `debug`, `info`, `warn` or `error` | `info` |
 | `SNAKE_SUMMARY_INTERVAL` | seconds between the summary lines, 0 turns them off | `60` |
-| `SNAKE_SEED` | the seed of the world | `1` |
+| `SNAKE_SEED` | the seed of the world, a whole number of up to 19 digits | `1` |
+
+The most threads is 16, because the Compose file lets the container have 64 processes and threads (`pids_limit`); raise both
+together if you need more. Arguments after the image name are passed to the server (`--stop-after=10`, say), but not the ones
+above: those are set with the variables, and repeating one makes the server refuse to start. The speed of the game
+(`tick_rate`) is refused, because the client copies 30 ticks per second.
 
 The speed of the game and the rules are not settings: they are numbers in `rules/rules.hpp`, built into the server, and the
 Godot client copies some of them. A value the server refuses (a port of `abc`, say) makes it print the name of the setting and
@@ -157,7 +163,7 @@ exit with code 2, and a Compose service then restarts over and over, so look at 
 
 **With Compose, or Coolify.** `deploy/docker-compose.yml` has one service that publishes `7777/udp` straight on the host, runs
 as a user without privileges on a read-only file system, and restarts by itself if the server exits. The reverse proxy of Coolify
-only speaks HTTP, so the service has no domain and no proxy settings. On a machine with Docker Compose:
+is set up for HTTP by default, so the service has no domain and no proxy settings. On a machine with Docker Compose:
 
     docker compose -f examples/snake/deploy/docker-compose.yml up --build -d
 
@@ -183,7 +189,7 @@ schema. Use the address of your server instead of `203.0.113.10`:
     snake_terminal --host=203.0.113.10 --port=7777 --bot
 
 **Stopping and logs.** `docker stop` sends SIGTERM; the server finishes the tick it is in, says `stopped` and exits with code 0.
-It took between 0.5 and 0.6 seconds in three tries, with Docker Desktop on Windows. The same stop works outside Docker (SIGTERM
+It took under a second in our tries, with Docker Desktop on Windows. The same stop works outside Docker (SIGTERM
 or SIGINT on Linux, Ctrl+Break on Windows, which is what the test of the server sends), and `snake_server --stop-after=<seconds>`
 makes it stop by itself.
 
@@ -210,4 +216,4 @@ that run, so that the snakes were large at once). The moment when a piece stops 
 has played with the growth yet: the sizes, the colors of the food, how the collisions with wide snakes feel, and the twenty seconds
 are starting values to tune.
 
-The server was built into an image and run in Docker on Windows, where a bot client and a Godot client without a window played against it, and `docker stop` ended it in about half a second.
+The server was built into an image and run in Docker on Windows, where a bot client and a Godot client without a window played against it, and `docker stop` ended it in under a second.
