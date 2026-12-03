@@ -47,8 +47,8 @@ a snake that is told to go back the way it came turns to its right. With no key 
 the pointer; press a direction key and the keys take over again. A snake that is asked for nothing goes straight. The client asks for a name when it starts and remembers it in
 `user://snake.cfg`, which two clients on one machine share; `--name=Ana` skips the screen and does not remember the name,
 so two clients can have two names. Other arguments: `--host=`, `--port=`, `--turn=left` or `--turn=right` (a turn that
-never changes, for trying things without a keyboard) and `--stats` (a line a second about the connection and the
-prediction, in the console). The client has the code of the demo that tries again on its own when the connection drops, as a new player; it has not been tried from end to end.
+never changes, for trying things without a keyboard) and `--stats` (a line a second about the connection, in the
+console; see "Reading the numbers"), and `F3` shows the same on the screen. The client has the code of the demo that tries again on its own when the connection drops, as a new player; it has not been tried from end to end.
 On Linux the steps are the same, with the presets `linux-extension-debug`, the target `snake_server` and the
 `godot` of your system.
 
@@ -78,6 +78,38 @@ tick took longer than its time with many large snakes (the numbers and the comma
 [the known gaps](../../docs/known-gaps.md)). To try it, set the same number in `rules.hpp` and in `snake_logic.gd`. The rules refuse a number above 2: the four
 places that the server looks from cover a window up to twice the size of the camera's, and a larger one would have gaps in
 the middle.
+
+## Reading the numbers
+
+`--stats` prints one line a second, and `F3` shows the same on the screen with one group to a line. The numbers below only show the
+shape of it:
+
+    stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, reconciliations 3600, snaps 0
+
+- **ping** is how long it takes from sending an input to reading, on your own head, that the server has used it. The server
+  writes the number of the last input it used on the head of each player, in the property `ack` (see `schema.json` and
+  `Game::AckOf`), and the client reads it back. So it is the time on the network both ways plus the time the server takes to get to the input: one
+  tick or two (33 to 66 ms at 30 ticks a second). It is never close to zero, even with the server on the same machine. `avg` and
+  `worst` are over the last 120 round trips (about four seconds), and `lost` counts the inputs that were not answered in two seconds. There
+  is no ping until there is a head to read it from. Because the schema has this property, the client and the server have to be built
+  from the same version of the example: a server that was built before it refuses a client that was built after it, and the other way round.
+- **smoothing** is about the other snakes, which are drawn a few ticks in the past and blended between two states of the
+  server. `lag` is how many ticks behind the newest state they are. `stalls` counts the times the client had to wait for a state
+  that had not arrived, `gap_holds` the times two states were too far apart in time to be blended, and `resyncs` the times it jumped
+  forward to catch up. The meaning of each is in [the networking reference](../../docs/reference/networking.md).
+- **prediction** is about your own snake, which moves at once and is corrected: `last_error` is the size of the last correction in
+  meters, `reconciliations` how many times the client compared its guess with a state of the server, and `snaps` the corrections that
+  were too large to blend.
+
+The server writes a line of its own next to the summary, with the same `--summary_interval` (`SNAKE_SUMMARY_INTERVAL` in the
+image), and no line at all when that is 0. The numbers here only show the shape too:
+
+    pace tps=29.97 worst_gap_ms=41.3 worst_sim_ms=1.2 late=2
+
+`tps` is how many ticks a second the game really ran in that interval, `worst_gap_ms` the longest time between the starts of two ticks,
+`worst_sim_ms` the longest time the game itself took in a tick, and `late` how many ticks started more than one and a half periods
+(50 ms) after the one before. A server that keeps up says about 30, about 33, a few tenths of a millisecond and 0. The time that the
+network phase of a tick takes is not in `worst_sim_ms`; a long network phase shows only as a longer `worst_gap_ms`.
 
 ## What is here
 
