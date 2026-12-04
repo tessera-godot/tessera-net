@@ -11,6 +11,7 @@ const SPEED := 6.0  # meters per second
 const TURN_RATE := 3.0  # radians per second
 const POINTS_PER_SEGMENT := 3
 const MAX_SEGMENTS := 128
+const SPACING := 1.0  # meters of the path of the head between one segment and the next
 # How a snake grows and sees further, also copied from the rules (examples/snake/rules/rules.hpp): the radius of the head
 # and of the segments goes from 1 times its size at 0 points to MAX_RADIUS_SCALE times at RADIUS_FULL_SCORE points, and a
 # snake that has grown sees up to MAX_VIEW_SCALE times the window. Change them there and here together.

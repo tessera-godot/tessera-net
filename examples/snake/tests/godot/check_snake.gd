@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_check_interpolation_delay()
 	_check_scene()
 	_check_scores_in_main()
+	_check_body_trail()
 	await _check_screens()
 	await _check_arena_drawing()
 	if failures > 0:
@@ -65,6 +66,7 @@ func _check_copied_numbers() -> void:
 	_check("turn rate is the one of the rules", _near(SnakeLogic.TURN_RATE, float(arguments.get("turn-rate", "-1"))), "%s against %s" % [SnakeLogic.TURN_RATE, arguments.get("turn-rate")])
 	_check("points per segment is the one of the rules", SnakeLogic.POINTS_PER_SEGMENT == int(arguments.get("points-per-segment", "-1")), "%s against %s" % [SnakeLogic.POINTS_PER_SEGMENT, arguments.get("points-per-segment")])
 	_check("max segments is the one of the rules", SnakeLogic.MAX_SEGMENTS == int(arguments.get("max-segments", "-1")), "%s against %s" % [SnakeLogic.MAX_SEGMENTS, arguments.get("max-segments")])
+	_check("spacing is the one of the rules", _near(SnakeLogic.SPACING, float(arguments.get("spacing", "-1"))), "%s against %s" % [SnakeLogic.SPACING, arguments.get("spacing")])
 	_check("max radius scale is the one of the rules", _near(SnakeLogic.MAX_RADIUS_SCALE, float(arguments.get("max-radius-scale", "-1"))), "%s against %s" % [SnakeLogic.MAX_RADIUS_SCALE, arguments.get("max-radius-scale")])
 	_check("score for the full radius is the one of the rules", SnakeLogic.RADIUS_FULL_SCORE == int(arguments.get("radius-full-score", "-1")), "%s against %s" % [SnakeLogic.RADIUS_FULL_SCORE, arguments.get("radius-full-score")])
 	_check("max view scale is the one of the rules", _near(SnakeLogic.MAX_VIEW_SCALE, float(arguments.get("max-view-scale", "-1"))), "%s against %s" % [SnakeLogic.MAX_VIEW_SCALE, arguments.get("max-view-scale")])
@@ -540,3 +542,131 @@ func view_rect() -> Rect2:
 	_check("the arena draws a snake as wide as its score, and a piece that a dead snake left in the color of that snake", radii_ok and food_ok, "%s %s %s %s" % [view.segment_radii, view.head_radii, view.food_radii, view.food_colors])
 	view.free()
 	fake.free()
+
+
+# The points of a body laid by a trail, as a short text for the messages of a failed check.
+func _points_text(points: PackedVector2Array, count := 6) -> String:
+	var text := ""
+	for i in mini(points.size(), count):
+		text += " (%.3f, %.3f)" % [points[i].x, points[i].y]
+	return text
+
+
+func _same_points(a: PackedVector2Array, b: Array, tolerance := 1e-3) -> bool:
+	if a.size() != b.size():
+		return false
+	for i in a.size():
+		if a[i].distance_to(b[i]) > tolerance:
+			return false
+	return true
+
+
+# A copy of World::LayBodyAlongTrail written the plain way, with the trail as the server keeps it: the head first.
+func _naive_lay(trail: Array, count: int, spacing: float) -> Array:
+	var result := []
+	var walked := 0.0
+	var next := 0
+	for v in range(1, trail.size()):
+		var from: Vector2 = trail[v - 1]
+		var to: Vector2 = trail[v]
+		var length := from.distance_to(to)
+		while next < count and walked + length >= float(next + 1) * spacing:
+			var along := float(next + 1) * spacing - walked
+			var t := along / length if length > 0.0 else 0.0
+			result.append(from + (to - from) * t)
+			next += 1
+		walked += length
+	while next < count:
+		result.append(trail.back())
+		next += 1
+	return result
+
+
+func _check_body_trail() -> void:
+	# 1. A new snake lies straight behind its head.
+	var fresh := BodyTrail.new()
+	fresh.reset(Vector2(10, 5), 0.0)
+	_check("a new trail is a straight line behind the head", _same_points(fresh.lay(3, 1.0), [Vector2(9, 5), Vector2(8, 5), Vector2(7, 5)]), _points_text(fresh.lay(3, 1.0)))
+	# 2. A head that walks in a straight line drags its body behind it.
+	var straight := BodyTrail.new()
+	straight.reset(Vector2(0, 0), 0.0)
+	for x in range(1, 6):
+		straight.push(Vector2(x, 0))
+	_check("the segments are spaced along a straight walk", _same_points(straight.lay(2, 1.0), [Vector2(4, 0), Vector2(3, 0)]), _points_text(straight.lay(2, 1.0)))
+	# 3. Around a corner the distance is the one along the path, not the straight one: (0,0) to (3,0) to (3,4).
+	var corner := BodyTrail.new()
+	corner.reset(Vector2(0, 0), 0.0)
+	for point in [Vector2(1, 0), Vector2(2, 0), Vector2(3, 0), Vector2(3, 1), Vector2(3, 2), Vector2(3, 3), Vector2(3, 4)]:
+		corner.push(point)
+	var around := corner.lay(6, 1.0)
+	_check("around a corner the distance is measured along the path", _same_points(around, [Vector2(3, 3), Vector2(3, 2), Vector2(3, 1), Vector2(3, 0), Vector2(2, 0), Vector2(1, 0)]), _points_text(around))
+	# 4. A step that is smaller than MIN_STEP does not make a new point, but the head that is shown now is where the body starts from.
+	var small := BodyTrail.new()
+	small.reset(Vector2(0, 0), 0.0)
+	var before := small.point_count()
+	for k in range(1, 5):
+		small.push(Vector2(0.01 * k, 0))
+	var from_head := small.lay(1, 1.0)
+	_check("small steps add no point, and the body starts from the head as it is", small.point_count() == before and from_head.size() == 1 and from_head[0].distance_to(Vector2(-0.96, 0)) < 1e-4, "%d points (was %d), %s" % [small.point_count(), before, _points_text(from_head)])
+	# 5. A trail that is shorter than the body leaves the rest of it at the end of the trail.
+	var short := BodyTrail.new()
+	short.reset(Vector2(10, 5), 0.0)
+	var long_body := short.lay(200, 1.0)
+	_check("what does not fit stays at the end of the trail", long_body.size() == 200 and long_body[127].distance_to(Vector2(-118, 5)) < 1e-3 and long_body[128].distance_to(Vector2(-119, 5)) < 1e-3 and long_body[199].distance_to(Vector2(-119, 5)) < 1e-3, _points_text(long_body.slice(125, 131)))
+	# 6. No segments, no points.
+	_check("a body of no segments is empty", short.lay(0, 1.0).is_empty())
+	# 7. A very long walk keeps a bounded trail that still reaches the last segment.
+	var walked := BodyTrail.new()
+	walked.reset(Vector2(0, 0), 0.0)
+	for i in range(1, 100001):
+		walked.push(Vector2(i * 0.1, 0))
+	var far := walked.lay(129, 1.0)
+	_check("a very long walk keeps at most MAX_POINTS and still reaches 128 and 129 m behind the head", walked.point_count() <= BodyTrail.MAX_POINTS and far.size() == 129 and absf(far[127].x - (10000.0 - 128.0)) < 0.01 and absf(far[128].x - (10000.0 - 129.0)) < 0.01, "%d points, %s" % [walked.point_count(), _points_text(far.slice(126, 129))])
+	# 8. The same curve, at two frame rates, gives the same body: a circle of 2 m, 10 s at 6 m/s.
+	var slow := _walk_circle(1.0 / 30.0)
+	var fast := _walk_circle(1.0 / 144.0)
+	var worst := 0.0
+	var a := slow.lay(20, 1.0)
+	var b := fast.lay(20, 1.0)
+	for i in 20:
+		worst = maxf(worst, a[i].distance_to(b[i])) if a.size() == 20 and b.size() == 20 else 99.0
+	_check("the same curve walked at 30 and at 144 frames a second gives the same body", worst < 0.02, "worst %s m" % worst)
+	# 9. The same as the rule of the server, on a path with curves.
+	var trail := BodyTrail.new()
+	trail.reset(Vector2(3, 4), 0.5)
+	var naive := [Vector2(3, 4), Vector2(3, 4) - Vector2.from_angle(0.5) * BodyTrail.REACH]
+	var at := Vector2(3, 4)
+	var heading := 0.5
+	for i in 500:
+		heading += 0.12 * sin(i * 0.05) + 0.03
+		at += Vector2.from_angle(heading) * 0.2
+		trail.push(at)
+		naive.push_front(at)
+	var expected := _naive_lay(naive, 128, 1.0)
+	_check("the body is the one that LayBodyAlongTrail makes from the same path", _same_points(trail.lay(128, 1.0), expected), _points_text(trail.lay(128, 1.0), 3) + " against" + _points_text(PackedVector2Array(expected), 3))
+	# 10. Reset and clear empty it, and a trail that is reset starts again from a new head.
+	var emptied := BodyTrail.new()
+	emptied.reset(Vector2(1, 1), 0.0)
+	emptied.push(Vector2(2, 1))
+	var had := emptied.point_count() > 0 and emptied.length() > 0.0
+	emptied.reset(Vector2(5, 5), 0.0)
+	var again := emptied.point_count() == 2 and _near(emptied.length(), BodyTrail.REACH) and _same_points(emptied.lay(1, 1.0), [Vector2(4, 5)])
+	walked.reset(Vector2(1, 1), 0.0)
+	again = again and walked.point_count() == 2 and _near(walked.length(), BodyTrail.REACH) and _same_points(walked.lay(2, 1.0), [Vector2(0, 1), Vector2(-1, 1)])
+	emptied.clear()
+	var is_empty := emptied.point_count() == 0 and emptied.length() == 0.0 and emptied.lay(3, 1.0).is_empty()
+	emptied.reset(Vector2(7, 7), 0.0)
+	_check("a reset starts the trail again, from a new head, and clear empties it", had and again and is_empty and emptied.point_count() == 2 and _near(emptied.length(), BodyTrail.REACH) and _same_points(emptied.lay(1, 1.0), [Vector2(6, 7)]))
+	# 11. The numbers.
+	_check("the spacing is the one of the rules and the trail reaches 129 of them", SnakeLogic.SPACING == 1.0 and _near(BodyTrail.REACH, 129.0))
+
+
+# A head that goes round a circle of 2 meters at 6 m/s for ten seconds, a frame every dt seconds.
+func _walk_circle(dt: float) -> BodyTrail:
+	var trail := BodyTrail.new()
+	trail.reset(Vector2(2, 0), PI / 2.0)
+	var steps := roundi(10.0 / dt)
+	for i in range(1, steps + 1):
+		var angle := 3.0 * dt * i
+		trail.push(Vector2(2.0 * cos(angle), 2.0 * sin(angle)))
+	return trail

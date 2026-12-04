@@ -73,6 +73,7 @@ def numbers_of_the_rules(rules_hpp):
         ("turn-rate", "turn_rate", "float"),
         ("points-per-segment", "points_per_segment", "uint32_t"),
         ("max-segments", "max_segments", "uint32_t"),
+        ("spacing", "spacing", "float"),
         ("max-radius-scale", "max_radius_scale", "float"),
         ("radius-full-score", "radius_full_score", "uint32_t"),
         ("max-view-scale", "max_view_scale", "float"),
