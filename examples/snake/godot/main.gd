@@ -35,6 +35,7 @@ var own_trail := BodyTrail.new()  # the path of the head of your snake as it is 
 var heads := {}  # head id -> {"track": HeadTrack, "fix": Correction, "last_position", "last_heading", "framework", "shown", "shown_heading", "raw" (null before the first), "own"}
 var playout := Playout.new()  # the clock that the heads of the others are shown by
 var tuner := DelayTuner.new()  # the delay that the clock keeps, from how late the states come
+var head_ids := {}  # the ids of the heads that are known, so that each frame does not go through all of the entities
 var body_shift := {}  # owner_id -> how far the head of that snake is shown from the head that the framework smooths, which its body goes with
 var max_extrapolation_ms := MAX_EXTRAPOLATION_MS
 var _last_arrival_ms := -1  # when the heads last had a state, in ms of Time.get_ticks_msec()
@@ -328,9 +329,7 @@ func forget_own_body() -> void:
 # Reads the newest state of every head from the client and lets the heads move on by this frame. Your own head is read
 # too, because its states say when the server's ticks arrive, but it is not drawn from them.
 func _read_heads(now_ms: int, delta: float) -> void:
-	for id in entities:
-		if entities[id]["kind"] != SnakeLogic.KIND_HEAD:
-			continue
+	for id in head_ids:
 		var where = client.get_property(id, "position")
 		var heading = client.get_property(id, "heading")
 		if where == null or heading == null:
@@ -347,7 +346,7 @@ func observe_head(id: int, position: Vector2, heading: float, framework_position
 	if entry == null:
 		entry = {"track": HeadTrack.new(), "fix": Correction.new(HEAD_CORRECTION_SECONDS, HEAD_SNAP_DISTANCE),
 			"last_position": position, "last_heading": heading, "framework": framework_position,
-			"shown": null, "shown_heading": null, "raw": null, "own": id == own_head}
+			"shown": null, "shown_heading": null, "raw": null, "tick": 0.0, "own": id == own_head}
 		heads[id] = entry
 		_pending.append({"id": id, "n": 0, "position": position, "heading": heading})
 		return
@@ -404,17 +403,21 @@ func settle_heads(now_ms: int, delta: float) -> void:
 		var entry: Dictionary = heads[id]
 		if entry["own"]:
 			continue
-		var sample: Dictionary = entry["track"].sample(playout.display_tick(), playout.max_extrapolation_ticks)
+		var shown_tick := playout.display_tick()
+		var sample: Dictionary = entry["track"].sample(shown_tick, playout.max_extrapolation_ticks)
 		if sample.is_empty():
 			continue
 		var raw: Vector2 = sample["position"]
 		var heading: float = sample["heading"]
-		if entry["raw"] != null:
-			var expected := Vector2(cos(heading), sin(heading)) * SnakeLogic.SPEED * delta
+		if entry["raw"] != null and not sample["held"]:
+			# What the head walks while the clock goes on, as it does in a frame (none when the clock is held at its limit; a clock that jumps
+			# is not walking, and what the head does with it is a jump to correct).
+			var expected: Vector2 = Vector2.from_angle(heading) * SnakeLogic.SPEED / SnakeLogic.TICK_RATE * clampf(shown_tick - entry["tick"], 0.0, delta * SnakeLogic.TICK_RATE * (1.0 + Playout.RATE_ADJUST))
 			var jump: Vector2 = (raw - entry["raw"]) - expected
 			if jump.length() > HEAD_JUMP_THRESHOLD:
 				entry["fix"].add(-jump)
 		entry["raw"] = raw
+		entry["tick"] = shown_tick
 		entry["fix"].step(delta)
 		entry["shown"] = raw + entry["fix"].value()
 		entry["shown_heading"] = heading
@@ -468,6 +471,8 @@ func _on_entity_appeared(id: int) -> void:
 	var owner_value = client.get_property(id, "owner")
 	var owner_id := -1 if owner_value == null else int(owner_value)
 	entities[id] = {"kind": kind, "owner": owner_id}
+	if kind == SnakeLogic.KIND_HEAD:
+		head_ids[id] = true
 	var mine := owner_id >= 0 and owner_id == own_owner
 	if kind == SnakeLogic.KIND_BLIP:
 		blips[owner_id] = id
@@ -496,12 +501,13 @@ func _on_entity_removed(id: int) -> void:
 	elif info["kind"] == SnakeLogic.KIND_HEAD and id != own_head:
 		heads.erase(id)
 		_pending = _pending.filter(func(state): return state["id"] != id)
-		if not entities.values().any(func(entity): return entity["owner"] == info["owner"] and entity["kind"] == SnakeLogic.KIND_HEAD):
-			body_shift.erase(info["owner"])
+		head_ids.erase(id)
+		body_shift.erase(info["owner"])
 	elif id == own_head:
 		# The head of your snake is gone: it died. The server does not say why, and makes a new one a moment later.
 		own_head = -1
 		heads.erase(id)
+		head_ids.erase(id)
 		own_trail.clear()
 		ping.clear_pending()
 		client.clear_prediction()
@@ -543,6 +549,7 @@ func _forget_entities() -> void:
 	own_blip = -1
 	forget_own_body()
 	heads.clear()
+	head_ids.clear()
 	body_shift.clear()
 	_pending.clear()
 	head_tick = 0

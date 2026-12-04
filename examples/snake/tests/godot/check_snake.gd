@@ -809,6 +809,7 @@ func _check_head_track() -> void:
 	var real: Vector2 = curve[3][1]
 	var by_line: Vector2 = (curve[0][1] as Vector2).lerp(curve[6][1], 0.5)
 	_check("a blend of two states six ticks apart follows the curve between them to within a centimeter", shown["position"].distance_to(real) < 0.01, "%s m off" % shown["position"].distance_to(real))
+	_check("the heading of that blend is the heading that the head had at that tick", absf(wrapf(shown["heading"] - float(curve[3][2]), -PI, PI)) < 0.01, "%s against %s" % [shown["heading"], curve[3][2]])
 	_check("a straight line between the same two states would be more than 5 cm off, so the blend has to follow the heading", by_line.distance_to(real) > 0.05, "%s m off" % by_line.distance_to(real))
 	# 8. Past the last state it goes on by the rule of the server, with the turn that the last two states show.
 	var turning := _head_states(19, {"position": Vector3(2.0, 0.0, 3.0), "heading": 0.2}, 1, 2)
@@ -1157,12 +1158,12 @@ func _heads_main() -> Node:
 
 
 # One frame of 1/60 s: the heads that the server has just sent (a state of each, or none), and then the frame.
-func _head_frame(main: Node, now_ms: int, states: Dictionary, framework := Vector2.INF) -> void:
+func _head_frame(main: Node, now_ms: int, states: Dictionary, framework := Vector2.INF, dt := 1.0 / 60.0) -> void:
 	for id in states:
 		var state: Dictionary = states[id]
 		var position: Vector3 = state["position"]
 		main.observe_head(id, Vector2(position.x, position.z), state["heading"], framework)
-	main.settle_heads(now_ms, 1.0 / 60.0)
+	main.settle_heads(now_ms, dt)
 
 
 func _check_heads_in_main() -> void:
@@ -1241,6 +1242,30 @@ func _check_heads_in_main() -> void:
 		_head_frame(main, now + roundi(frame * 1000.0 / 60.0), break_states)
 		worst_target = maxi(worst_target, main.tuner.target_delay_ticks())
 	_check("after a break in the timeline the delay of the heads stays at its smallest and the clock does not go back", worst_target <= 3 and main.playout.rewinds == 0, "target up to %d, %d rewinds" % [worst_target, main.playout.rewinds])
+	main.free()
+	# 1d. At 20 frames a second a head that is held (no extrapolation, no new state) is still: a step of the speed in a frame is
+	# above the size of a jump, and it must not be taken for one.
+	main = _heads_main()
+	main.max_extrapolation_ms = 0
+	var slow_own := {"position": Vector3(0, 0, 0), "heading": 0.0}
+	var slow_other := {"position": Vector3(20, 0, 20), "heading": 0.0}
+	var slow_fix := 0.0
+	var slow_move := 0.0
+	var slow_previous = null
+	for frame in 100:
+		var slow_states := {}
+		if frame < 30 and frame % 2 == 0:
+			slow_own = _walk_head(slow_own, 0, 2)
+			slow_other = _walk_head(slow_other, 0, 2)
+			slow_states = {1: slow_own, 2: slow_other}
+		_head_frame(main, now + frame * 50, slow_states, Vector2.INF, 0.05)
+		if frame >= 60:
+			slow_fix = maxf(slow_fix, (main.heads[2]["fix"].value() as Vector2).length())
+			var slow_shown = main.shown_position(2)
+			if slow_previous != null:
+				slow_move = maxf(slow_move, (slow_shown as Vector2).distance_to(slow_previous))
+			slow_previous = slow_shown
+	_check("a head that is held at 20 frames a second stays where it is, with no correction", slow_fix < 0.01 and slow_move < 0.01, "correction %s m, moved %s m a frame" % [slow_fix, slow_move])
 	main.free()
 	# 2. A pause of the network of 300 ms, and then the nine ticks at once: no step on the screen of more than half a meter.
 	main = _heads_main()
