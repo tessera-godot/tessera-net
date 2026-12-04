@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # The snake client: connects to a snake server, steers your snake with A and D (or the arrow keys), and keeps what
 # the other scripts draw. The head of your snake moves at once, on the client's own guess of where the server will
-# put it; everything else is shown a few ticks in the past, smoothed between two states of the server. The other
-# scripts only read what is kept here: nothing but this one talks to the network.
+# put it, and its body is laid along the path of that head; everything else is shown a few ticks in the past, smoothed
+# between two states of the server. The other scripts only read what is kept here: nothing but this one talks to the
+# network.
 extends Node2D
 
 const DEFAULT_HOST := "127.0.0.1"
@@ -12,12 +13,11 @@ const DEFAULT_PORT := 7777
 # network of up to about 100 ms, and the others are shown that much further in the past.
 const INTERPOLATION_DELAY_TICKS := 4
 const INTERPOLATION_SNAP_DISTANCE := 2.5
-# True to show your own body at the last state of the server (it is a tick or two behind your head, which is
-# predicted), false to show it smoothed like the others (about 133 ms behind).
-const OWN_BODY_LAGS := false
 
 var client := TesseraClient.new()
 var ping := PingTracker.new()  # the full round trip of our inputs, as the head says (see _read_ack)
+var own_trail := BodyTrail.new()  # the path of the head of your snake as it is drawn, which the body is laid along
+var own_segments := 0  # how many segments the server shows for your snake
 var state := SnakeLogic.State.MENU
 var entities := {}  # entity id -> {"kind": SnakeLogic.KIND_*, "owner": int}
 var blips := {}  # owner_id -> entity id of its blip, one for each snake that is alive
@@ -224,6 +224,7 @@ func _follow_own_head(delta: float) -> void:
 			var heading = shown_heading(own_head)
 			if heading != null:
 				last_heading = heading
+			note_own_head_shown(where, last_heading)
 		var score = client.get_property(own_head, "score")
 		if score != null:
 			last_score = int(score)
@@ -262,6 +263,41 @@ func _refresh_blip_scores() -> void:
 			blip_scores[owner_id] = int(score)
 
 
+# The head of your snake is drawn here now: the path that its body is laid along goes through it. The first one of a
+# snake starts the path (a new snake lies straight behind its head).
+func note_own_head_shown(where: Vector2, heading: float) -> void:
+	if own_trail.point_count() == 0:
+		own_trail.reset(where, heading)
+	else:
+		own_trail.push(where)
+
+
+# How many segments the body of your snake has: the ones the server shows, which grow a moment after the snake does.
+func own_segment_count() -> int:
+	return mini(own_segments, SnakeLogic.MAX_SEGMENTS)
+
+
+# A segment of the snake of this owner appeared (1) or went away (-1); only the segments of your own snake are counted.
+func note_segment_owner(owner_id: int, change: int) -> void:
+	if owner_id >= 0 and owner_id == own_owner:
+		own_segments = maxi(own_segments + change, 0)
+
+
+# The body of your snake, as it is drawn: a point for each segment, laid along the path of the head that is shown, so it
+# is where the head has just been and not where the server last saw the segments (a round trip ago). Nothing while there
+# is no head.
+func own_body_points() -> PackedVector2Array:
+	if own_head < 0:
+		return PackedVector2Array()
+	return own_trail.lay(own_segment_count(), SnakeLogic.SPACING)
+
+
+# The path of the head is forgotten, because there is no head any more.
+func forget_own_body() -> void:
+	own_trail.clear()
+	own_segments = 0
+
+
 # Where an entity is drawn, in meters (x and z of the world): your own head where the prediction says, the rest
 # where the smoothing says, and what does not move (food, blips) where the server last put it. Null when the entity
 # is not known.
@@ -274,10 +310,7 @@ func shown_position(id: int) -> Variant:
 		SnakeLogic.KIND_HEAD:
 			value = client.get_predicted_property(id, "position") if id == own_head else client.get_interpolated_property(id, "position")
 		SnakeLogic.KIND_SEGMENT:
-			if info["owner"] == own_owner and not OWN_BODY_LAGS:
-				value = client.get_property(id, "position")
-			else:
-				value = client.get_interpolated_property(id, "position")
+			value = client.get_interpolated_property(id, "position")
 		_:
 			value = client.get_property(id, "position")
 	if value == null:
@@ -299,6 +332,8 @@ func _on_entity_appeared(id: int) -> void:
 	var owner_id := -1 if owner_value == null else int(owner_value)
 	entities[id] = {"kind": kind, "owner": owner_id}
 	var mine := owner_id >= 0 and owner_id == own_owner
+	if kind == SnakeLogic.KIND_SEGMENT:
+		note_segment_owner(owner_id, 1)
 	if kind == SnakeLogic.KIND_BLIP:
 		blips[owner_id] = id
 		if mine:
@@ -318,6 +353,8 @@ func _on_entity_removed(id: int) -> void:
 	entities.erase(id)
 	if info.is_empty():
 		return
+	if info["kind"] == SnakeLogic.KIND_SEGMENT:
+		note_segment_owner(info["owner"], -1)
 	if info["kind"] == SnakeLogic.KIND_BLIP:
 		if blips.get(info["owner"], -1) == id:
 			blips.erase(info["owner"])
@@ -326,6 +363,7 @@ func _on_entity_removed(id: int) -> void:
 	elif id == own_head:
 		# The head of your snake is gone: it died. The server does not say why, and makes a new one a moment later.
 		own_head = -1
+		own_trail.clear()
 		ping.clear_pending()
 		client.clear_prediction()
 		state = SnakeLogic.State.DEAD
@@ -364,6 +402,7 @@ func _forget_entities() -> void:
 	blip_scores.clear()
 	own_head = -1
 	own_blip = -1
+	forget_own_body()
 	ping.reset()
 	if state != SnakeLogic.State.MENU:
 		state = SnakeLogic.State.CONNECTING

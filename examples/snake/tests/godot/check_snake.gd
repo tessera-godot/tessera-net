@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_check_interpolation_delay()
 	_check_scene()
 	_check_scores_in_main()
+	_check_own_body_in_main()
 	_check_body_trail()
 	_check_correction()
 	_check_ticks_between()
@@ -37,6 +38,7 @@ func _initialize() -> void:
 	_check_playout()
 	await _check_screens()
 	await _check_arena_drawing()
+	_check_own_body_drawing()
 	if failures > 0:
 		print("SNAKE CHECK FAIL: %d" % failures)
 		quit(1)
@@ -531,6 +533,8 @@ func shown_heading(_id: int) -> Variant:
 	return 0.0
 func view_rect() -> Rect2:
 	return Rect2(-50, -50, 100, 100)
+func own_body_points() -> PackedVector2Array:
+	return PackedVector2Array()
 """
 	script.reload()
 	var fake := Node.new()
@@ -1072,3 +1076,81 @@ func _check_playout() -> void:
 	behind.set_delay(2.0)
 	_drive_playout(behind, [[0.0, 100], [0.5, 140]], 0.52, func(_at: float, _p: Playout, _found: Dictionary) -> void: pass, {})
 	_check("a clock that is more than 4 ticks behind its target goes to it and counts a resync", behind.resyncs == 1 and behind.lag_ticks() >= 1.9 and behind.lag_ticks() <= 2.6, "%d resyncs, lag %s" % [behind.resyncs, behind.lag_ticks()])
+
+
+func _check_own_body_in_main() -> void:
+	# main.gd is not in the tree here, so nothing connects and the head that is shown is given to it.
+	var main := (load("res://main.tscn") as PackedScene).instantiate()
+	var wired: bool = "own_trail" in main and main.get("own_trail") is BodyTrail and main.has_method("own_segment_count") and main.has_method("own_body_points") and main.has_method("note_own_head_shown")
+	_check("main keeps the path of your head and can lay the body of your snake along it", wired)
+	if wired:
+		main.own_owner = 7
+		for owner_id in [7, 3, 7, 7]:
+			main.note_segment_owner(owner_id, 1)
+		_check("the segments of your snake are counted, and not the ones of the others", main.own_segment_count() == 3, str(main.own_segment_count()))
+		main.own_head = -1
+		main.note_own_head_shown(Vector2(10, 5), 0.0)
+		_check("there is no body to draw without a head", main.own_body_points().is_empty())
+		main.own_head = 5
+		for k in range(1, 11):
+			main.note_own_head_shown(Vector2(10.0 + 0.2 * k, 5), 0.0)
+		var body: PackedVector2Array = main.own_body_points()
+		_check("the body of your snake is laid from the head that is shown, one segment every SPACING of its path", body.size() == 3 and body[0].distance_to(Vector2(11.0, 5)) < 1e-3 and body[1].distance_to(Vector2(10.0, 5)) < 1e-3 and body[2].distance_to(Vector2(9.0, 5)) < 1e-3, str(body))
+		for k in range(1, 11):
+			main.note_own_head_shown(Vector2(12.0, 5.0 + 0.2 * k), 0.0)
+		body = main.own_body_points()
+		_check("the body of your snake follows a turn of the path and is not laid straight behind the head again", body.size() == 3 and body[0].distance_to(Vector2(12.0, 6.0)) < 1e-3 and body[1].distance_to(Vector2(12.0, 5.0)) < 1e-3 and body[2].distance_to(Vector2(11.0, 5.0)) < 1e-3, str(body))
+		main.forget_own_body()
+		_check("the path is forgotten with the head", main.own_trail.point_count() == 0 and main.own_body_points().is_empty())
+	main.free()
+
+
+# What world_view.gd collects from a stand-in for main.gd when the snake of the player has a body of its own.
+func _check_own_body_drawing() -> void:
+	var script := GDScript.new()
+	script.source_code = """extends Node
+var entities := {}
+var props := {}
+var scores := {7: 1024, 3: 0}
+var blips := {}
+var own_owner := 7
+var own_head := 5
+var client := self
+func get_property(id: int, property: String) -> Variant:
+	return props.get(id, {}).get(property, null)
+func score_of(owner_id: int) -> int:
+	return scores.get(owner_id, 0)
+func shown_position(id: int) -> Variant:
+	return props[id]["position"]
+func shown_heading(_id: int) -> Variant:
+	return 0.0
+func view_rect() -> Rect2:
+	return Rect2(-50, -50, 100, 100)
+func own_body_points() -> PackedVector2Array:
+	return PackedVector2Array([Vector2(9, 0), Vector2(8, 0)])
+"""
+	script.reload()
+	var fake := Node.new()
+	fake.set_script(script)
+	fake.entities = {1: {"kind": SnakeLogic.KIND_SEGMENT, "owner": 7}, 2: {"kind": SnakeLogic.KIND_SEGMENT, "owner": 3}, 5: {"kind": SnakeLogic.KIND_HEAD, "owner": 7}}
+	fake.props = {1: {"position": Vector2(1, 1)}, 2: {"position": Vector2(5, 0)}, 5: {"position": Vector2(10, 0)}}
+	var view := Node2D.new()
+	view.set_script(load("res://world_view.gd"))
+	view.main = fake
+	view._collect()
+	var own_count := 0
+	var others := 0
+	for i in view.segment_positions.size():
+		if view.segment_own[i] == 1:
+			own_count += 1
+		else:
+			others += 1
+	var own_radius_ok: bool = own_count == 2 and view.segment_positions.has(Vector2(9, 0)) and view.segment_positions.has(Vector2(8, 0)) and not view.segment_positions.has(Vector2(1, 1))
+	var other_ok: bool = others == 1 and view.segment_positions.has(Vector2(5, 0))
+	var radii_ok := true
+	for i in view.segment_positions.size():
+		if view.segment_own[i] == 1:
+			radii_ok = radii_ok and _near(view.segment_radii[i], SnakeLogic.segment_radius(1024))
+	_check("your body is drawn from the path of your head, with the radius of your score, and the segments that the server sends for it are not", own_radius_ok and other_ok and radii_ok, "%d own, %d others, %s" % [own_count, others, view.segment_positions])
+	view.free()
+	fake.free()

@@ -32,8 +32,9 @@ RUN_LIMIT = 90.0
 SERVER_SECONDS = 30
 # A run with fewer `OK` lines than this has skipped checks, whatever it printed at the end. Raise it when checks are added.
 MIN_OK_CHECKS = 98
-# The same for the `play` mode: connected, own head with the name and the prediction, four checks of the turn, the score, and the two of the ping.
-MIN_PLAY_CHECKS = 9
+# The same for the `play` mode: connected, own head with the name and the prediction, four checks of the turn, the score, the two of the
+# ping, and the two of the body of your own snake.
+MIN_PLAY_CHECKS = 11
 # What the output of Godot must not have: a script error stops a check without counting as a failure, so the output
 # has to be clean as well.
 BAD_OUTPUT = ("SCRIPT ERROR", "WARNING", "ERROR:")

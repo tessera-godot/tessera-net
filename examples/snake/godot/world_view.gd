@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Draws the arena seen from above, with circles and lines: the floor, the red wall around it, the food, and the snakes
-# as chains of touching circles with a head that has two eyes. It only reads what main.gd keeps (main.entities and the
-# positions it picks); nothing here talks to the network. A second node, Glow, draws a soft light behind everything.
+# as chains of touching circles with a head that has two eyes. It only reads what main.gd keeps (main.entities, the
+# positions it picks, and the body of your own snake, which it lays along the head); nothing here talks to the network. A second node, Glow, draws a soft light behind everything.
 extends Node2D
 
 const FLOOR_COLOR := Color(0.07, 0.08, 0.12)
@@ -81,6 +81,8 @@ func _collect() -> void:
 			continue
 		match info["kind"]:
 			SnakeLogic.KIND_SEGMENT:
+				if info["owner"] == main.own_owner:
+					continue  # the body of your own snake is drawn from main.own_body_points() below
 				segment_positions.append(where)
 				segment_radii.append(SnakeLogic.segment_radius(_score_of(info["owner"], scores)))
 				segment_colors.append(SnakeLogic.owner_color(info["owner"]))
@@ -104,6 +106,16 @@ func _collect() -> void:
 				head_colors.append(SnakeLogic.owner_color(info["owner"]))
 				head_own.append(1 if id == main.own_head else 0)
 				head_names.append(_name_of(info["owner"]))
+	var own_body: PackedVector2Array = main.own_body_points()
+	if not own_body.is_empty():
+		var own_radius := SnakeLogic.segment_radius(_score_of(main.own_owner, scores))
+		var own_color := SnakeLogic.owner_color(main.own_owner)
+		for point in own_body:
+			if view.has_point(point):
+				segment_positions.append(point)
+				segment_radii.append(own_radius)
+				segment_colors.append(own_color)
+				segment_own.append(1)
 
 
 # The score of an owner, asked of main.gd once for each owner in a frame.
