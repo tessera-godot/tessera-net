@@ -17,7 +17,7 @@ const INTERPOLATION_DELAY_TICKS := 4
 const INTERPOLATION_SNAP_DISTANCE := 2.5
 # How long a correction of the prediction of your own head takes to fade (seconds), and the distance from which the head
 # jumps to the server instead of sliding (meters).
-const OWN_CORRECTION_SECONDS := 0.15
+const OWN_CORRECTION_SECONDS := 0.4
 const OWN_SNAP_DISTANCE := 2.0
 # How long a head that nobody has heard of may be guessed past its last state, in ms (the server often stops for a
 # moment, and it does not run the ticks that it missed).
