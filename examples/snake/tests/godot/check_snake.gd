@@ -37,6 +37,7 @@ func _initialize() -> void:
 	_check_ticks_between()
 	_check_head_track()
 	_check_delay_tuner()
+	_check_delay_tuner_restart()
 	_check_playout()
 	await _check_screens()
 	await _check_arena_drawing()
@@ -1005,6 +1006,23 @@ func _regular(first: int, count: int, start: float) -> Array:
 	return arrivals
 
 
+# A break in the timeline: what was learnt about the time that the states take is forgotten, and the delay that was wanted stays.
+func _check_delay_tuner_restart() -> void:
+	var tuner := DelayTuner.new()
+	for arrival in _stream(0, 150, func(_k: int) -> float: return 0.0):
+		tuner.arrived(arrival[0], arrival[1], 1)
+	tuner.arrived(5000 + 100, 150, 1)  # a late state: the delay goes up
+	var raised := tuner.target_delay_ticks()
+	tuner.restart()
+	_check("a restart keeps the delay that was wanted", tuner.target_delay_ticks() == raised and raised > DelayTuner.MIN_DELAY_TICKS, "%d then %d" % [raised, tuner.target_delay_ticks()])
+	# The ticks go on from a number that is 3.5 s too low for the clock: with the old floor that is a lateness of 3.5 s.
+	var after := 0
+	for k in 90:
+		tuner.arrived(7000 + k * 33, 100 + k, 1)
+		after = maxi(after, tuner.target_delay_ticks())
+	_check("after a restart a regular stream does not raise the delay", after <= raised and tuner.target_delay_ticks() < raised + 1 and tuner.lateness_ms() < 50.0, "%d, %s ms" % [after, tuner.lateness_ms()])
+
+
 func _check_playout() -> void:
 	# 8. The first state: the clock starts the delay and half a tick behind it.
 	var first := Playout.new()
@@ -1198,6 +1216,31 @@ func _check_heads_in_main() -> void:
 		_head_frame(main, now + roundi((tick - 1) * 1000.0 / 30.0), tick_states)
 		_head_frame(main, now + roundi((tick - 1) * 1000.0 / 30.0 + 1000.0 / 60.0), {})
 	_check("a head that is left out of some ticks does not make the ticks of the clock go faster", main.head_tick == 30, "%d ticks for 30 that went by" % main.head_tick)
+	main.free()
+	# 1c. A stretch in which no head says how many ticks went by (the heads jump more than 16 ticks, as after a long pause of the
+	# network, or a snake dies and the first head to come back is a new one) is a break in the timeline, not a very late state:
+	# the delay does not go up for it, and the clock of the heads does not go back.
+	main = _heads_main()
+	var break_own := {"position": Vector3(0, 0, 0), "heading": 0.0}
+	var break_other := {"position": Vector3(20, 0, 20), "heading": 0.5}
+	var worst_target := 0
+	for frame in 480:
+		var break_states := {}
+		if frame < 120 and frame % 2 == 0:
+			break_own = _walk_head(break_own, 0, 1)
+			break_other = _walk_head(break_other, 1, 1)
+			break_states = {1: break_own, 2: break_other}
+		elif frame == 240:
+			break_own = _walk_head(break_own, 0, 60)
+			break_other = _walk_head(break_other, 0, 60)
+			break_states = {1: break_own, 2: break_other}
+		elif frame > 240 and frame % 2 == 0:
+			break_own = _walk_head(break_own, 0, 1)
+			break_other = _walk_head(break_other, 1, 1)
+			break_states = {1: break_own, 2: break_other}
+		_head_frame(main, now + roundi(frame * 1000.0 / 60.0), break_states)
+		worst_target = maxi(worst_target, main.tuner.target_delay_ticks())
+	_check("after a break in the timeline the delay of the heads stays at its smallest and the clock does not go back", worst_target <= 3 and main.playout.rewinds == 0, "target up to %d, %d rewinds" % [worst_target, main.playout.rewinds])
 	main.free()
 	# 2. A pause of the network of 300 ms, and then the nine ticks at once: no step on the screen of more than half a meter.
 	main = _heads_main()

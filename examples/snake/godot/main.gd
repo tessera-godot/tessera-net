@@ -37,6 +37,7 @@ var playout := Playout.new()  # the clock that the heads of the others are shown
 var tuner := DelayTuner.new()  # the delay that the clock keeps, from how late the states come
 var body_shift := {}  # owner_id -> how far the head of that snake is shown from the head that the framework smooths, which its body goes with
 var max_extrapolation_ms := MAX_EXTRAPOLATION_MS
+var _last_arrival_ms := -1  # when the heads last had a state, in ms of Time.get_ticks_msec()
 var head_tick := 0  # the tick of the newest state of the heads, counted from the first one that arrived
 var _pending := []  # the states of the heads that arrived in this frame, until settle_heads gives them their tick
 var state := SnakeLogic.State.MENU
@@ -371,8 +372,13 @@ func settle_heads(now_ms: int, delta: float) -> void:
 	for state in _pending:
 		if state["n"] > 0:
 			advance = state["n"] if advance == 0 else mini(advance, state["n"])
-	if not _pending.is_empty() and advance == 0:
-		advance = 1
+	# No head says how many ticks went by (they jumped, or a new head came back alone): the clock goes on from the time that
+	# passed, and what the delay has learnt is forgotten, because this is a break in the timeline, not a late state.
+	var broken := not _pending.is_empty() and advance == 0
+	if broken:
+		advance = 1 if _last_arrival_ms < 0 else maxi(1, roundi(float(now_ms - _last_arrival_ms) * SnakeLogic.TICK_RATE / 1000.0))
+	if advance > 0:
+		_last_arrival_ms = now_ms
 	head_tick += advance
 	for state in _pending:
 		var entry: Dictionary = heads[state["id"]]
@@ -385,7 +391,10 @@ func settle_heads(now_ms: int, delta: float) -> void:
 	_pending.clear()
 	if advance > 0:
 		playout.on_arrival(head_tick)
-		tuner.arrived(now_ms, head_tick, advance)
+		if broken:
+			tuner.restart()
+		else:
+			tuner.arrived(now_ms, head_tick, advance)
 		playout.set_delay(float(tuner.target_delay_ticks()))
 	playout.max_extrapolation_ticks = float(max_extrapolation_ms) * SnakeLogic.TICK_RATE / 1000.0
 	playout.advance(delta)
@@ -537,6 +546,7 @@ func _forget_entities() -> void:
 	body_shift.clear()
 	_pending.clear()
 	head_tick = 0
+	_last_arrival_ms = -1
 	playout.reset()
 	tuner = DelayTuner.new()
 	ping.reset()

@@ -46,6 +46,14 @@ func arrived(now_ms: int, newest_tick: int, new_ticks: int) -> void:
 		_last_fall_ms = now_ms
 
 
+# The states stop being comparable with the ones before (a long pause, or a head that came back as a new one, so the ticks that went
+# by are not known): what was learnt about the time that they take is forgotten, and the delay that was wanted stays.
+func restart() -> void:
+	_fastest = SlidingExtreme.new(false, BASE_WINDOW_SECONDS * 1000.0)
+	_slowest = SlidingExtreme.new(true, PEAK_WINDOW_SECONDS * 1000.0)
+	_lateness_ms = 0.0
+
+
 # The delay to show the heads at, in ticks, from 2 to 8.
 func target_delay_ticks() -> int:
 	return _target
