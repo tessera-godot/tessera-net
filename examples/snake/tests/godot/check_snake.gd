@@ -1269,22 +1269,22 @@ func _check_heads_in_main() -> void:
 	main.free()
 	# 2. A pause of the network of 300 ms, and then the nine ticks at once: no step on the screen of more than half a meter.
 	main = _heads_main()
-	var drawn := _run_pause(main, 0, 9, 9)
+	var drawn := _run_pause(main, 9, 9)
 	_check("after a pause of the network of 300 ms the other head does not step by more than half a meter, and the correction is gone later", drawn["biggest"] < 0.5 and drawn["fix_at_end"] == Vector2.ZERO and main.playout.rewinds == 0, "%s" % [drawn])
 	main.free()
 	# 3. A pause of the server of 300 ms, and then only one tick: the head went past where it is, and comes back without a step.
 	main = _heads_main()
-	drawn = _run_pause(main, 0, 9, 1)
+	drawn = _run_pause(main, 9, 1)
 	_check("after a pause of the server of 300 ms the other head, which was guessed ahead, comes back without a step of more than half a meter", drawn["biggest"] < 0.5 and drawn["fix_at_end"] == Vector2.ZERO and main.playout.rewinds == 1, "%s, %d rewinds" % [drawn, main.playout.rewinds])
 	main.free()
 	# 4. With no extrapolation the head stands still during the pause, as it did before.
 	main = _heads_main()
 	main.max_extrapolation_ms = 0
-	drawn = _run_pause(main, 0, 9, 9)
+	drawn = _run_pause(main, 9, 9)
 	_check("with the extrapolation at zero the head stands still for the pause", drawn["still_frames"] >= 12, "%s" % [drawn])
 	main.free()
 	var guessing := _heads_main()
-	var guessed := _run_pause(guessing, 0, 9, 9)
+	var guessed := _run_pause(guessing, 9, 9)
 	_check("with the extrapolation at its default the head goes on during the pause", guessed["still_frames"] < 6 and guessing.max_extrapolation_ms == guessing.MAX_EXTRAPOLATION_MS and guessing.MAX_EXTRAPOLATION_MS > 0, "%s" % [guessed])
 	guessing.free()
 	# 5. The body of another snake goes with its head: the head is shown 0.8 m ahead of where the smoothing of the framework has it.
@@ -1322,7 +1322,7 @@ func _check_heads_in_main() -> void:
 # A pause of the stream: 40 frames of one state a tick, `pause_ticks` ticks with no states at all (a pause of 300 ms is 9), and then
 # `arrive_ticks` ticks of the head at once (9 after a pause of the network, which went on running, and 1 after a pause of the
 # server, which did not run the ticks that it missed) and 60 frames more. Returns what happened on the screen to the other head.
-func _run_pause(main: Node, _unused: int, pause_ticks: int, arrive_ticks: int) -> Dictionary:
+func _run_pause(main: Node, pause_ticks: int, arrive_ticks: int) -> Dictionary:
 	var own := {"position": Vector3(0, 0, 0), "heading": 0.0}
 	var other := {"position": Vector3(20, 0, 20), "heading": 0.5}
 	var frame := 0

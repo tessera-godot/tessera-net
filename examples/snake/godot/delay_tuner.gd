@@ -9,7 +9,7 @@ extends RefCounted
 
 const MIN_DELAY_TICKS := 2
 const MAX_DELAY_TICKS := 8
-const TICK_MS := 1000.0 / 30.0
+const TICK_MS := 1000.0 / SnakeLogic.TICK_RATE
 # What is added to the lateness that was seen, in ms.
 const MARGIN_MS := 20.0
 # The delay waits this long after it went up before it comes down, and then comes down by one tick this often.

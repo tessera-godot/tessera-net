@@ -19,7 +19,7 @@ const INTERPOLATION_SNAP_DISTANCE := 2.5
 # jumps to the server instead of sliding (meters).
 const OWN_CORRECTION_SECONDS := 0.4
 const OWN_SNAP_DISTANCE := 2.0
-# How long a head that nobody has heard of may be guessed past its last state, in ms (the server often stops for a
+# How long a head with no new state may be guessed past its last state, in ms (the server often stops for a
 # moment, and it does not run the ticks that it missed).
 const MAX_EXTRAPOLATION_MS := 300
 # The same two numbers for the heads of the others: what the guess gets wrong, or the clock going back, is a jump that
@@ -32,7 +32,9 @@ const HEAD_JUMP_THRESHOLD := 0.25
 var client := TesseraClient.new()
 var ping := PingTracker.new()  # the full round trip of our inputs, as the head says (see _read_ack)
 var own_trail := BodyTrail.new()  # the path of the head of your snake as it is drawn, which the body is laid along
-var heads := {}  # head id -> {"track": HeadTrack, "fix": Correction, "last_position", "last_heading", "framework", "shown", "shown_heading", "raw" (null before the first), "own"}
+# head id -> {"track": HeadTrack, "fix": Correction, "last_position", "last_heading", "framework" (where the framework smooths it),
+# "shown", "shown_heading", "raw" (null before the first), "tick", "own"}
+var heads := {}
 var playout := Playout.new()  # the clock that the heads of the others are shown by
 var tuner := DelayTuner.new()  # the delay that the clock keeps, from how late the states come
 var head_ids := {}  # the ids of the heads that are known, so that each frame does not go through all of the entities
@@ -412,7 +414,8 @@ func settle_heads(now_ms: int, delta: float) -> void:
 		if entry["raw"] != null and not sample["held"]:
 			# What the head walks while the clock goes on, as it does in a frame (none when the clock is held at its limit; a clock that jumps
 			# is not walking, and what the head does with it is a jump to correct).
-			var expected: Vector2 = Vector2.from_angle(heading) * SnakeLogic.SPEED / SnakeLogic.TICK_RATE * clampf(shown_tick - entry["tick"], 0.0, delta * SnakeLogic.TICK_RATE * (1.0 + Playout.RATE_ADJUST))
+			var ticks_gone := clampf(shown_tick - entry["tick"], 0.0, delta * SnakeLogic.TICK_RATE * (1.0 + Playout.RATE_ADJUST))
+			var expected: Vector2 = Vector2.from_angle(heading) * SnakeLogic.SPEED / SnakeLogic.TICK_RATE * ticks_gone
 			var jump: Vector2 = (raw - entry["raw"]) - expected
 			if jump.length() > HEAD_JUMP_THRESHOLD:
 				entry["fix"].add(-jump)
@@ -652,4 +655,5 @@ func stats_text() -> String:
 		"name": shown_name, "fps": Engine.get_frames_per_second(),
 		"ping": {"samples": ping.count(), "avg": ping.average_ms(), "worst": ping.worst_ms(), "lost": ping.lost},
 		"smoothing": client.get_interpolation_stats(), "prediction": client.get_prediction_stats(),
-		"playout": {"target": tuner.target_delay_ticks(), "shown": playout.lag_ticks(), "extrapolating": playout.extrapolating_ticks(), "stalls": playout.stalls, "rewinds": playout.rewinds}})
+		"playout": {"target": tuner.target_delay_ticks(), "shown": playout.lag_ticks(), "extrapolating": playout.extrapolating_ticks(),
+			"stalls": playout.stalls, "rewinds": playout.rewinds}})

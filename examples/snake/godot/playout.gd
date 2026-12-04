@@ -15,6 +15,9 @@ const RESYNC_TICKS := 4.0
 # newest state: the states come a tick apart, so the distance to the newest one goes up and down by a tick, and this leaves
 # room for that and for a frame.
 const BAND_TICKS := 0.75
+# The place of the clock is this many ticks further behind the newest state than the delay: the distance to the newest state goes up
+# and down by a tick as the states come, and this puts the middle of that in the delay.
+const PLACE_MARGIN_TICKS := 0.75
 
 # How many ticks past the newest state the clock may go.
 var max_extrapolation_ticks := 9.0
@@ -111,4 +114,4 @@ func reset() -> void:
 
 
 func _place() -> float:
-	return float(_newest) - _delay - 0.75
+	return float(_newest) - _delay - PLACE_MARGIN_TICKS

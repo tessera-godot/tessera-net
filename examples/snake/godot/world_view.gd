@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Draws the arena seen from above, with circles and lines: the floor, the red wall around it, the food, and the snakes
 # as chains of touching circles with a head that has two eyes. It only reads what main.gd keeps (main.entities, the
-# positions it picks, and the body of your own snake, which it lays along the head); nothing here talks to the network. A second node, Glow, draws a soft light behind everything.
+# positions it picks, and the body of your own snake, which it lays along the head); nothing here talks to the network.
+# A second node, Glow, draws a soft light behind everything.
 extends Node2D
 
 const FLOOR_COLOR := Color(0.07, 0.08, 0.12)

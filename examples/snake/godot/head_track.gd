@@ -7,6 +7,7 @@
 class_name HeadTrack
 extends RefCounted
 
+# How many states are kept for each head: half a second of ticks, which is more than the longest stretch that is blended.
 const HISTORY := 16
 # What is kept of a state: its tick, x, z, heading, and 1 if it is connected to the state before it.
 const WIDTH := 5
@@ -64,7 +65,7 @@ func sample(display_tick: float, max_extrapolation_ticks: float) -> Dictionary:
 
 
 func latest_tick() -> int:
-	return -1 if _count == 0 else int(_data[_slot(_count - 1) ])
+	return -1 if _count == 0 else int(_data[_slot(_count - 1)])
 
 
 func count() -> int:

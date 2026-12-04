@@ -7,10 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Changed
-- The delay of 4 ticks of the snake client now applies only to the bodies of the other snakes. Their heads have a delay of their own.
-- The snake client shows the other snakes 4 ticks (about 133 ms) in the past instead of 2, so that a pause or jitter of the
-  network of up to about 100 ms does not leave the smoothing without a state. Only the client changed: the server and the schema
-  are the same.
+- The snake client shows the bodies of the other snakes 4 ticks (about 133 ms) in the past instead of 2, so that a pause or jitter of
+  the network of up to about 100 ms does not leave the smoothing without a state. Their heads have a delay of their own (see below).
+  Only the client changed: the server and the schema are the same.
 
 ### Added
 - The snake client draws the body of your own snake along the path of its head, corrects the prediction of your head more softly,
