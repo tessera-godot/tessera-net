@@ -30,6 +30,7 @@ func _initialize() -> void:
 	_check_scene()
 	_check_scores_in_main()
 	_check_body_trail()
+	_check_correction()
 	await _check_screens()
 	await _check_arena_drawing()
 	if failures > 0:
@@ -670,3 +671,48 @@ func _walk_circle(dt: float) -> BodyTrail:
 		var angle := 3.0 * dt * i
 		trail.push(Vector2(2.0 * cos(angle), 2.0 * sin(angle)))
 	return trail
+
+
+func _check_correction() -> void:
+	# tau 0.15 s, snap 2 m.
+	var fade := Correction.new(0.15, 2.0)
+	fade.add(Vector2(1, 0))
+	_check("a correction is a displacement that is added", fade.value() == Vector2(1, 0), str(fade.value()))
+	fade.step(0.15)
+	_check("after one time constant it has fallen to 1 over e", _near(fade.value().x, exp(-1.0), 1e-5) and fade.value().y == 0.0, str(fade.value()))
+	# Half a second in steps of three different sizes comes to the same: exp(-3.3333) = 0.035674.
+	var results := []
+	for pair in [[30, 1.0 / 60.0], [5, 0.1], [1, 0.5]]:
+		var run := Correction.new(0.15, 2.0)
+		run.add(Vector2(1, 0))
+		for i in pair[0]:
+			run.step(pair[1])
+		results.append(run.value().x)
+	_check("the fade does not depend on the frame rate", _near(results[0], exp(-0.5 / 0.15), 1e-6) and _near(results[0], results[1], 1e-6) and _near(results[1], results[2], 1e-6), str(results))
+	var twice := Correction.new(0.15, 2.0)
+	twice.add(Vector2(0.5, 0))
+	twice.add(Vector2(0.5, 0))
+	_check("two corrections add up", twice.value() == Vector2(1, 0), str(twice.value()))
+	# Over the limit it does not slide: it is dropped and the caller is told, and exactly at the limit it still slides.
+	var limit := Correction.new(0.15, 2.0)
+	var small := limit.add(Vector2(1.5, 0))
+	var big := limit.add(Vector2(0.6, 0))
+	var at_limit := Correction.new(0.15, 2.0)
+	var exact := at_limit.add(Vector2(2.0, 0))
+	_check("a correction that is too big is dropped and says so, and one of exactly the limit is kept", small and not big and limit.value() == Vector2.ZERO and exact and at_limit.value() == Vector2(2, 0), "%s %s %s %s" % [small, big, limit.value(), exact])
+	var tiny := Correction.new(0.15, 2.0)
+	tiny.add(Vector2(0.002, 0))
+	tiny.step(0.15)
+	_check("a displacement under a millimeter is exactly zero", tiny.value() == Vector2.ZERO, str(tiny.value()))
+	var odd := Correction.new(0.15, 2.0)
+	odd.add(Vector2(1, 0))
+	for dt in [0.0, -1.0, INF, NAN]:
+		odd.step(dt)
+	_check("a time step that is zero, negative or not a number changes nothing", odd.value() == Vector2(1, 0), str(odd.value()))
+	odd.clear()
+	_check("clear drops the displacement", odd.value() == Vector2.ZERO)
+	var turning := Correction.new(0.15, 20.0)
+	turning.add(Vector2(3, 4))
+	turning.step(0.2)
+	var kept := turning.value()
+	_check("a displacement fades in a straight line, it does not turn", _near(kept.length(), 5.0 * exp(-0.2 / 0.15), 1e-4) and _near(kept.x / kept.length(), 0.6, 1e-5) and _near(kept.y / kept.length(), 0.8, 1e-5), str(kept))
