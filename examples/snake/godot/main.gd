@@ -32,7 +32,6 @@ const HEAD_JUMP_THRESHOLD := 0.25
 var client := TesseraClient.new()
 var ping := PingTracker.new()  # the full round trip of our inputs, as the head says (see _read_ack)
 var own_trail := BodyTrail.new()  # the path of the head of your snake as it is drawn, which the body is laid along
-var own_segments := 0  # how many segments the server shows for your snake
 var heads := {}  # head id -> {"track": HeadTrack, "fix": Correction, "last_position", "last_heading", "framework", "shown", "shown_heading", "raw" (null before the first), "own"}
 var playout := Playout.new()  # the clock that the heads of the others are shown by
 var tuner := DelayTuner.new()  # the delay that the clock keeps, from how late the states come
@@ -305,15 +304,10 @@ func note_own_head_shown(where: Vector2, heading: float) -> void:
 		own_trail.push(where)
 
 
-# How many segments the body of your snake has: the ones the server shows, which grow a moment after the snake does.
+# How many segments the body of your snake has, as the rules count them from its score. The server shows your own
+# segments only near the head, so counting the ones in view would cut off a long snake that turns back.
 func own_segment_count() -> int:
-	return mini(own_segments, SnakeLogic.MAX_SEGMENTS)
-
-
-# A segment of the snake of this owner appeared (1) or went away (-1); only the segments of your own snake are counted.
-func note_segment_owner(owner_id: int, change: int) -> void:
-	if owner_id >= 0 and owner_id == own_owner:
-		own_segments = maxi(own_segments + change, 0)
+	return mini(SnakeLogic.MAX_SEGMENTS, 1 + last_score / SnakeLogic.POINTS_PER_SEGMENT)
 
 
 # The body of your snake, as it is drawn: a point for each segment, laid along the path of the head that is shown, so it
@@ -328,7 +322,6 @@ func own_body_points() -> PackedVector2Array:
 # The path of the head is forgotten, because there is no head any more.
 func forget_own_body() -> void:
 	own_trail.clear()
-	own_segments = 0
 
 
 # Reads the newest state of every head from the client and lets the heads move on by this frame. Your own head is read
@@ -467,8 +460,6 @@ func _on_entity_appeared(id: int) -> void:
 	var owner_id := -1 if owner_value == null else int(owner_value)
 	entities[id] = {"kind": kind, "owner": owner_id}
 	var mine := owner_id >= 0 and owner_id == own_owner
-	if kind == SnakeLogic.KIND_SEGMENT:
-		note_segment_owner(owner_id, 1)
 	if kind == SnakeLogic.KIND_BLIP:
 		blips[owner_id] = id
 		if mine:
@@ -488,8 +479,6 @@ func _on_entity_removed(id: int) -> void:
 	entities.erase(id)
 	if info.is_empty():
 		return
-	if info["kind"] == SnakeLogic.KIND_SEGMENT:
-		note_segment_owner(info["owner"], -1)
 	if info["kind"] == SnakeLogic.KIND_BLIP:
 		if blips.get(info["owner"], -1) == id:
 			blips.erase(info["owner"])

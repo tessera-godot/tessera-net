@@ -1086,10 +1086,16 @@ func _check_own_body_in_main() -> void:
 	var wired: bool = "own_trail" in main and main.get("own_trail") is BodyTrail and main.has_method("own_segment_count") and main.has_method("own_body_points") and main.has_method("note_own_head_shown")
 	_check("main keeps the path of your head and can lay the body of your snake along it", wired)
 	if wired:
+		# The count comes from the score, as the rules count it (1 + score / 3, up to 128), and not from the segments that the
+		# server shows: it shows your own segments only near the head, so a long snake that turns back would lose its tail.
 		main.own_owner = 7
-		for owner_id in [7, 3, 7, 7]:
-			main.note_segment_owner(owner_id, 1)
-		_check("the segments of your snake are counted, and not the ones of the others", main.own_segment_count() == 3, str(main.own_segment_count()))
+		main.last_score = 6
+		_check("the segments of your snake are counted from its score", main.own_segment_count() == 3, str(main.own_segment_count()))
+		main.last_score = 30
+		_check("a snake with fewer segments in view than its score gives is still drawn whole", main.own_segment_count() == 11, str(main.own_segment_count()))
+		main.last_score = 100000
+		_check("the body of your snake is never longer than the rules allow", main.own_segment_count() == SnakeLogic.MAX_SEGMENTS, str(main.own_segment_count()))
+		main.last_score = 6
 		main.own_head = -1
 		main.note_own_head_shown(Vector2(10, 5), 0.0)
 		_check("there is no body to draw without a head", main.own_body_points().is_empty())
