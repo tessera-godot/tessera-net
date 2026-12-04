@@ -31,6 +31,8 @@ func _initialize() -> void:
 	_check_scores_in_main()
 	_check_body_trail()
 	_check_correction()
+	_check_ticks_between()
+	_check_head_track()
 	await _check_screens()
 	await _check_arena_drawing()
 	if failures > 0:
@@ -716,3 +718,150 @@ func _check_correction() -> void:
 	turning.step(0.2)
 	var kept := turning.value()
 	_check("a displacement fades in a straight line, it does not turn", _near(kept.length(), 5.0 * exp(-0.2 / 0.15), 1e-4) and _near(kept.x / kept.length(), 0.6, 1e-5) and _near(kept.y / kept.length(), 0.8, 1e-5), str(kept))
+
+
+# A state of a head as the server sends it: the position in steps of 0.05 m and the heading in 10 bits.
+func _as_sent(state: Dictionary) -> Dictionary:
+	var position: Vector3 = state["position"]
+	return {"position": Vector2(snappedf(position.x, 0.05), snappedf(position.z, 0.05)), "heading": snappedf(state["heading"], TAU / 1024.0)}
+
+
+# The head after `ticks` ticks of the rule of the server, turning by `turn` (-1, 0 or 1) in every one.
+func _walk_head(state: Dictionary, turn: int, ticks: int) -> Dictionary:
+	var input := PackedByteArray([turn & 0xFF])
+	for i in ticks:
+		state = SnakeLogic.predict(state, input, 1.0 / SnakeLogic.TICK_RATE)
+	return state
+
+
+func _check_ticks_between() -> void:
+	var wrong := ""
+	var cases := 0
+	for start_heading in [0.3, 3.1, -2.0]:
+		var start := {"position": Vector3(10.013, 0.0, -5.021), "heading": start_heading}
+		for turn in [0, 1, -1]:
+			for n in range(1, 17):
+				var end := _walk_head(start, turn, n)
+				var a := _as_sent(start)
+				var b := _as_sent(end)
+				var got := SnakeLogic.ticks_between(a["position"], a["heading"], b["position"], b["heading"])
+				cases += 1
+				if got != n and wrong == "":
+					wrong = "heading %s, turn %d, %d ticks gave %d" % [start_heading, turn, n, got]
+	_check("the ticks between two states come from the length of the path, for 1 to 16 ticks straight, left and right, across the wrap at pi", wrong == "" and cases == 144, wrong)
+	var here := {"position": Vector3(0, 0, 0), "heading": 0.0}
+	var ten_meters := SnakeLogic.ticks_between(Vector2.ZERO, 0.0, Vector2(10, 0), 0.0)
+	var seventeen := _as_sent(_walk_head(here, 0, 17))
+	var far := SnakeLogic.ticks_between(Vector2.ZERO, 0.0, seventeen["position"], seventeen["heading"])
+	_check("states that are more than 16 ticks apart are not connected", ten_meters == -1 and far == -1, "%d %d" % [ten_meters, far])
+	# One tick away but turned by a whole radian, or five meters away: not a head that moved by the rule.
+	var turned := SnakeLogic.ticks_between(Vector2.ZERO, 0.0, Vector2(0.2, 0), 1.0)
+	var five := SnakeLogic.ticks_between(Vector2.ZERO, 0.0, Vector2(5, 0), 0.0)
+	_check("states that the rule cannot connect are not connected", turned == -1 and five == -1, "%d %d" % [turned, five])
+
+
+func _head_state(tick: int, position: Vector2, heading: float) -> Array:
+	return [tick, position, heading]
+
+
+# The states of a head at consecutive ticks, from the rule of the server.
+func _head_states(first_tick: int, start: Dictionary, turn: int, count: int) -> Array:
+	var result := []
+	var state := start
+	for i in count:
+		var position: Vector3 = state["position"]
+		result.append([first_tick + i, Vector2(position.x, position.z), state["heading"]])
+		state = _walk_head(state, turn, 1)
+	return result
+
+
+func _fill(track: HeadTrack, states: Array) -> void:
+	for entry in states:
+		track.add(entry[0], entry[1], entry[2])
+
+
+func _check_head_track() -> void:
+	var origin := {"position": Vector3(1.0, 0.0, 1.0), "heading": 0.0}
+	# 5. Between two states it is the point between them, and at a state it is the state.
+	var straight := HeadTrack.new()
+	_fill(straight, _head_states(10, origin, 0, 3))
+	var middle: Dictionary = straight.sample(10.5, 9.0)
+	var at_state: Dictionary = straight.sample(11.0, 9.0)
+	_check("between two states in a straight line the head is half way, and at a state it is there", middle["position"].distance_to(Vector2(1.1, 1.0)) < 1e-6 and at_state["position"].distance_to(Vector2(1.2, 1.0)) < 1e-6 and middle["extrapolated"] == 0.0 and not middle["held"], "%s %s" % [middle, at_state])
+	# 6. Before the first state it is the first one.
+	var early: Dictionary = straight.sample(3.0, 9.0)
+	_check("before the first state the head is at the first state", early["position"].distance_to(Vector2(1.0, 1.0)) < 1e-6 and early["extrapolated"] == 0.0, str(early))
+	# 7. A curve with only the two ends known: the blend follows it, and a straight line between the ends does not.
+	var curve := _head_states(10, origin, 1, 7)
+	var bent := HeadTrack.new()
+	bent.add(10, curve[0][1], curve[0][2])
+	bent.add(16, curve[6][1], curve[6][2])
+	var shown: Dictionary = bent.sample(13.0, 9.0)
+	var real: Vector2 = curve[3][1]
+	var by_line: Vector2 = (curve[0][1] as Vector2).lerp(curve[6][1], 0.5)
+	_check("a blend of two states six ticks apart follows the curve between them to within a centimeter", shown["position"].distance_to(real) < 0.01, "%s m off" % shown["position"].distance_to(real))
+	_check("a straight line between the same two states would be more than 5 cm off, so the blend has to follow the heading", by_line.distance_to(real) > 0.05, "%s m off" % by_line.distance_to(real))
+	# 8. Past the last state it goes on by the rule of the server, with the turn that the last two states show.
+	var turning := _head_states(19, {"position": Vector3(2.0, 0.0, 3.0), "heading": 0.2}, 1, 2)
+	var extra := HeadTrack.new()
+	_fill(extra, turning)
+	var predicted := _walk_head({"position": Vector3(turning[1][1].x, 0.0, turning[1][1].y), "heading": turning[1][2]}, 1, 3)
+	var three: Dictionary = extra.sample(23.0, 9.0)
+	var half_way: Dictionary = extra.sample(22.5, 9.0)
+	var two := _walk_head({"position": Vector3(turning[1][1].x, 0.0, turning[1][1].y), "heading": turning[1][2]}, 1, 2)
+	var two_at := Vector2(two["position"].x, two["position"].z)
+	var three_at := Vector2(predicted["position"].x, predicted["position"].z)
+	_check("past the last state the head goes on as the rule of the server does", three["position"].distance_to(three_at) < 1e-5 and _near(three["heading"], predicted["heading"], 1e-5) and _near(three["extrapolated"], 3.0) and not three["held"], "%s against %s" % [three, predicted])
+	_check("half a tick past a tick is between that tick and the next", half_way["position"].distance_to(two_at.lerp(three_at, 0.5)) < 1e-5 and half_way["extrapolated"] == 2.5, "%s" % [half_way])
+	# 9. The limit: past it the head waits where it got to.
+	var limited: Dictionary = extra.sample(20.0 + 30.0, 9.0)
+	var at_limit: Dictionary = extra.sample(20.0 + 9.0, 9.0)
+	_check("past the limit of the extrapolation the head holds where the limit put it", limited["position"] == at_limit["position"] and limited["held"] and limited["extrapolated"] == 9.0 and not extra.sample(25.0, 9.0)["held"], "%s %s" % [limited, at_limit])
+	# 10. A limit of zero is the old behavior: the head waits at the last state.
+	var held: Dictionary = extra.sample(24.0, 0.0)
+	_check("with a limit of zero the head waits at the last state", held["position"] == turning[1][1] and held["held"] and held["extrapolated"] == 0.0, str(held))
+	# 11. States that are not connected are not blended: the older one waits until the tick of the newer.
+	var apart := HeadTrack.new()
+	apart.add(10, Vector2(0, 0), 0.0)
+	apart.add(30, Vector2(4, 0), 0.0)
+	var jumped := HeadTrack.new()
+	jumped.add(10, Vector2(0, 0), 0.0)
+	jumped.add(11, Vector2(10, 0), 0.0)
+	_check("states that are not connected are not blended: the older waits and the newer comes at its tick", apart.sample(20.0, 9.0)["position"] == Vector2(0, 0) and apart.sample(29.9, 9.0)["position"] == Vector2(0, 0) and apart.sample(30.0, 9.0)["position"] == Vector2(4, 0) and jumped.sample(10.5, 9.0)["position"] == Vector2(0, 0) and jumped.sample(11.0, 9.0)["position"] == Vector2(10, 0), "%s" % [jumped.sample(10.5, 9.0)])
+	# The turn is not estimated across states that are not connected.
+	var no_turn: Dictionary = apart.sample(33.0, 9.0)
+	_check("past a state that was not connected to the one before, the head goes straight", no_turn["heading"] == 0.0 and no_turn["position"].distance_to(Vector2(4.6, 0)) < 1e-6, str(no_turn))
+	# 12. A state at a tick that is not newer is ignored, and no more than 16 are kept.
+	var many := HeadTrack.new()
+	many.add(5, Vector2(0, 0), 0.0)
+	many.add(5, Vector2(9, 9), 0.0)
+	many.add(4, Vector2(9, 9), 0.0)
+	var ignored: bool = many.count() == 1 and many.sample(5.0, 9.0)["position"] == Vector2(0, 0)
+	for k in range(1, 20):
+		many.add(5 + k, Vector2(0.2 * k, 0), 0.0)
+	_check("a state that is not newer is ignored and only the 16 newest are kept", ignored and many.count() == 16 and many.latest_tick() == 24 and many.sample(0.0, 9.0)["position"].distance_to(Vector2(0.2 * 4, 0)) < 1e-6, "%d kept, latest %d, %s" % [many.count(), many.latest_tick(), many.sample(0.0, 9.0)])
+	# 13. Nothing known, nothing shown; and clear forgets.
+	var nothing := HeadTrack.new()
+	var forgot := HeadTrack.new()
+	forgot.add(1, Vector2.ZERO, 0.0)
+	forgot.clear()
+	_check("a head with no states shows nothing", nothing.sample(5.0, 9.0).is_empty() and forgot.sample(1.0, 9.0).is_empty() and nothing.latest_tick() == -1 and forgot.count() == 0)
+	# 14. The turn that goes on past the last state is at most the turn of the rule, however much the two last states say.
+	var quick := HeadTrack.new()
+	quick.add(18, Vector2(0, 0), 0.0)
+	quick.add(20, Vector2(0.4, 0), 0.249)
+	var spun: Dictionary = quick.sample(23.0, 9.0)
+	_check("the turn that goes on is limited to the turn of the rule", _near(spun["heading"], 0.249 + 3.0 * SnakeLogic.TURN_RATE / SnakeLogic.TICK_RATE, 1e-6), str(spun))
+	# The cost, printed and not checked, so that a slow machine does not fail it: 128 heads with a full history.
+	var memory_before := Performance.get_monitor(Performance.MEMORY_STATIC)
+	var tracks := []
+	var states := _head_states(100, origin, 1, 16)
+	for k in 128:
+		var t := HeadTrack.new()
+		_fill(t, states)
+		tracks.append(t)
+	var started := Time.get_ticks_usec()
+	for t in tracks:
+		t.sample(110.5, 9.0)
+	var spent := Time.get_ticks_usec() - started
+	print("COST 128 heads with 16 states: sample %d us for all, static memory %d bytes more" % [spent, Performance.get_monitor(Performance.MEMORY_STATIC) - memory_before])

@@ -93,6 +93,36 @@ static func predict(state: Dictionary, input: PackedByteArray, dt: float) -> Dic
 	return {"position": position, "heading": heading}
 
 
+# Two states of a head that are further apart than this many ticks are not blended: the head may have been
+# somewhere else in between (a pause of the network, or an entity number that was used again).
+const MAX_GAP_TICKS := 16
+
+
+# How many ticks of the movement rule it takes a head to get from one state to the next, worked out from where the
+# two states are: a head walks SPEED / TICK_RATE meters a tick, so the length of the curve between the states says
+# how many ticks went by (the curve is a little longer than the straight line between them when the head turned).
+# Returns -1 when the states cannot be connected by the rule (more than MAX_GAP_TICKS ticks apart, or too far
+# or turned too much for the ticks that the length asks for): a head that jumped, or an entity number used again.
+static func ticks_between(a_position: Vector2, a_heading: float, b_position: Vector2, b_heading: float) -> int:
+	var step := SPEED / TICK_RATE
+	var chord := a_position.distance_to(b_position)
+	var turn := absf(wrapf(b_heading - a_heading, -PI, PI))
+	var arc := chord
+	if turn > 1e-6:
+		arc = chord * (turn / 2.0) / sin(turn / 2.0)
+	var ticks := maxi(1, roundi(arc / step))
+	if ticks > MAX_GAP_TICKS or not is_plausible_move(chord, turn, ticks):
+		return -1
+	return ticks
+
+
+# True if a head can have gone `chord` meters and turned `turn` radians (not signed) in `ticks` ticks, with some room
+# for the rounding of the numbers that the server sends.
+static func is_plausible_move(chord: float, turn: float, ticks: int) -> bool:
+	var step := SPEED / TICK_RATE
+	return ticks >= 1 and ticks <= MAX_GAP_TICKS and chord <= 1.5 * float(ticks) * step + 0.5 and turn <= float(ticks) * TURN_RATE / TICK_RATE + 0.05
+
+
 # The direction on the screen that the keys ask for, as a vector on the ground (x to the right, z down the screen, which is
 # also the way the heading grows): W or up is -z, S or down is +z, A or left is -x, D or right is +x, and keys that
 # are down together add up (W and D make the diagonal). Keys that cancel give a zero vector.
