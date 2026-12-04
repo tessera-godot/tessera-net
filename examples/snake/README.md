@@ -57,8 +57,8 @@ repository (`../../../build/...`). If you copy the project somewhere else, chang
 
 To tune the game, edit the numbers in `rules/rules.hpp` (speed, how fast a snake turns, how many points make a segment,
 how much food there is and its limit, how long a dead player waits) and build `snake_server` again. The client copies
-ten of them, because it has to guess the movement of your snake, draw each snake as wide as the server counts it, and
-place the world on the minimap: `speed`, `turn_rate`, `points_per_segment`, `max_segments`, `max_radius_scale`,
+eleven of them, because it has to guess the movement of your snake, draw each snake as wide as the server counts it, and
+place the world on the minimap: `speed`, `turn_rate`, `spacing`, `points_per_segment`, `max_segments`, `max_radius_scale`,
 `radius_full_score`, `max_view_scale`, `segment_radius`, `head_radius` and `half_size`, at the top of `godot/snake_logic.gd`. Change those in both places; a test of the client reads them from
 `rules.hpp` and fails if they differ. The numbers of the rules do not change the schema, so the client does not need
 anything else. A change in `schema.json` is different: the build writes `godot/snake_schema.gd` again, commit it with the
@@ -84,7 +84,7 @@ the middle.
 `--stats` prints one line a second, and `F3` shows the same on the screen with one group to a line. The numbers below only show the
 shape of it:
 
-    stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, reconciliations 3600, snaps 0
+    stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, reconciliations 3600, snaps 0 | heads delay target 3 ticks, shown 3.4 ticks, extrapolating 0.0, stalls 1, rewinds 0
 
 - **ping** is how long it takes from sending an input to reading, on your own head, that the server has used it. The server
   writes the number of the last input it used on the head of each player, in the property `ack` (see `schema.json` and
@@ -93,12 +93,15 @@ shape of it:
   `worst` are over the last 120 round trips (about four seconds), and `lost` counts the inputs sent during a stretch of two seconds or more with no ack at all (it is not a count of lost packets). There
   is no ping until there is a head to read it from. Because the schema has this property, the client and the server have to be built
   from the same version of the example: a server that was built before it refuses a client that was built after it, and the other way round.
-- **smoothing** is about the other snakes, which are drawn a few ticks in the past and blended between two states of the
-  server, 4 ticks (about 133 ms) behind the newest one: that covers pauses and jitter of the network of up to about 100 ms, and
-  the price is that the others are shown 133 ms in the past (your own head is still predicted, so it answers at once). `lag` is how many
-  ticks behind the newest state they are. `stalls` counts the times the client had to wait for a state
-  that had not arrived, `gap_holds` the times two states were too far apart in time to be blended, and `resyncs` the times it jumped
-  forward to catch up. The meaning of each is in [the networking reference](../../docs/reference/networking.md).
+- **smoothing** is about the bodies of the other snakes (and food and the rest), which are drawn a few ticks in the past and blended
+  between two states of the server, 4 ticks (about 133 ms) behind the newest one. `lag` is how many ticks behind the newest state they
+  are. `stalls` counts the times the client had to wait for a state that had not arrived, `gap_holds` the times two states were too far
+  apart in time to be blended, and `resyncs` the times it jumped forward to catch up. The meaning of each is in
+  [the networking reference](../../docs/reference/networking.md). The heads of the other snakes are not in this group: they have their own.
+- **heads** is the clock that the heads of the other snakes are drawn by. `delay target` is the delay that the client wants, from 2 to 8
+  ticks, following how late the states come, and `shown` the delay in use. `extrapolating` is how many ticks past the last state a head is
+  being drawn, because no newer one has come. `stalls` counts the times it got to the limit, and `rewinds` the times the clock went back
+  because the server had stopped and a head that was guessed ahead was not as far along.
 - **prediction** is about your own snake, which moves at once and is corrected: `last_error` is the size of the last correction in
   meters, `reconciliations` how many times the client compared its guess with a state of the server, and `snaps` the corrections that
   were too large to blend.
@@ -113,6 +116,32 @@ image), and no line at all when that is 0. The numbers here only show the shape 
 (50 ms) after the one before. A server that keeps up says about 30, about 33, a few tenths of a millisecond (with a few players) and 0. The time that the
 network phase of a tick takes is not in `worst_sim_ms`; a long network phase shows only as a longer `worst_gap_ms`.
 
+## How the client hides a bad network
+
+A server far away, or one that stops for a moment, shows in four places, and the client has a piece for each. None of them
+makes the network better: they hide some of it, and each leaves something.
+
+**The body of your snake** is laid along the path that your own head was drawn along, one segment every meter, and not where the
+server last saw the segments (a round trip ago, which left the body two or three meters behind the head). Whether you hit
+something is still decided by the server, so the body that you see can differ a little from the one it counts, and a correction of the head
+stretches or squeezes the body for a moment.
+
+**The correction of your head** is not applied at once: when the server disagrees with the guess, the difference fades out in
+`OWN_CORRECTION_SECONDS` (0.4 s) in `main.gd`, through `smoothing_seconds` and `snap_distance` of the client; above
+`OWN_SNAP_DISTANCE` (2 m) the head jumps instead. It makes the corrections less visible, and the head takes longer to get to where
+it is guessed to be. The heading is not smoothed, and a pause of the network of 300 ms still ends with a larger step of your head than
+a quiet network does: the inputs pile up and the server answers them together. That needs something in the framework (the history of
+the states for the prediction, and a setting for it), not in this example.
+
+**The other heads** keep going, by the rule of the movement, for up to `MAX_EXTRAPOLATION_MS` (300 ms) when no new state arrives, and
+when one does they slide to it. Their bodies follow the head by the same distance, and are not laid again. If it was the server that
+stopped (it does not run the ticks that it missed), the heads that were guessed ahead come back a little when it starts again. The client
+does not know the tick of a state and cannot see the states in the middle of a burst, so it works the tick out from how far a head
+moved.
+
+**The delay of the other heads** follows how late the states come, from 2 to 8 ticks: it goes up at once when the lateness grows and comes
+down slowly. A pause of the server of more than about 300 ms still shows as a stop of the others.
+
 ## What is here
 
 - `rules/`: the rules, plain C++ with no network and no clock (`snake_rules`), and the codec of the names.
@@ -122,7 +151,8 @@ network phase of a tick takes is not in `worst_sim_ms`; a long network phase sho
   not what the build makes.
 - `godot/`: the Godot project (`project.godot`, `main.tscn`). `main.gd` talks to the server, `snake_logic.gd` has the plain
   functions (the movement rule for the prediction, the names, the leaderboard, the size of a snake and of a piece of
-  food), and `world_view.gd`, `hud.gd`,
+  food), `body_trail.gd`, `correction.gd`, `head_track.gd`, `playout.gd` and `delay_tuner.gd` have the pieces of the previous
+  section (plain scripts, tested without a network), and `world_view.gd`, `hud.gd`,
   `minimap.gd` and `menu.gd` draw. The functions for reconnecting come from the client of
   [`godot-client-demo`](../godot-client-demo/README.md), which is the place to start if you want a smaller example.
 - `tests/`: tests of the rules and of the server with simulated players, which use the small test framework in the `tests/`
