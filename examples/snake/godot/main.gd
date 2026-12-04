@@ -1,27 +1,45 @@
 # SPDX-License-Identifier: Apache-2.0
 # The snake client: connects to a snake server, steers your snake with A and D (or the arrow keys), and keeps what
 # the other scripts draw. The head of your snake moves at once, on the client's own guess of where the server will
-# put it, and its body is laid along the path of that head; everything else is shown a few ticks in the past, smoothed
-# between two states of the server. The other scripts only read what is kept here: nothing but this one talks to the
-# network.
+# put it, and its body is laid along the path of that head. The heads of the others are shown by a clock of their own,
+# which keeps a delay that follows how late the states come, and which guesses where a head is for a short while when
+# no new state arrives; their bodies follow them. Everything else is shown a few ticks in the past, smoothed between two
+# states of the server. The other scripts only read what is kept here: nothing but this one talks to the network.
 extends Node2D
 
 const DEFAULT_HOST := "127.0.0.1"
 const DEFAULT_PORT := 7777
-# The server runs at 30 ticks a second. Everything but your own head is shown this many ticks behind the newest
-# state, so that there are states to move between: 4 ticks is about 133 ms. That covers a pause or jitter of the
-# network of up to about 100 ms, and the others are shown that much further in the past.
+# The server runs at 30 ticks a second. The bodies and the rest, but not your own head and the heads of the others, are
+# shown this many ticks behind the newest state, so that there are states to move between: 4 ticks is about 133 ms. That
+# covers a pause or jitter of the network of up to about 100 ms. The heads of the others have a delay of their own
+# (see settle_heads), and their bodies are moved to follow them.
 const INTERPOLATION_DELAY_TICKS := 4
 const INTERPOLATION_SNAP_DISTANCE := 2.5
 # How long a correction of the prediction of your own head takes to fade (seconds), and the distance from which the head
 # jumps to the server instead of sliding (meters).
 const OWN_CORRECTION_SECONDS := 0.15
 const OWN_SNAP_DISTANCE := 2.0
+# How long a head that nobody has heard of may be guessed past its last state, in ms (the server often stops for a
+# moment, and it does not run the ticks that it missed).
+const MAX_EXTRAPOLATION_MS := 300
+# The same two numbers for the heads of the others: what the guess gets wrong, or the clock going back, is a jump that
+# fades out instead of being drawn at once, and a jump above the distance is not smoothed.
+const HEAD_CORRECTION_SECONDS := 0.15
+const HEAD_SNAP_DISTANCE := 3.0
+# A step of a shown head that is this much away from what its heading and the speed give is a jump to correct, in meters.
+const HEAD_JUMP_THRESHOLD := 0.25
 
 var client := TesseraClient.new()
 var ping := PingTracker.new()  # the full round trip of our inputs, as the head says (see _read_ack)
 var own_trail := BodyTrail.new()  # the path of the head of your snake as it is drawn, which the body is laid along
 var own_segments := 0  # how many segments the server shows for your snake
+var heads := {}  # head id -> {"track": HeadTrack, "fix": Correction, "last_position", "last_heading", "framework", "shown", "shown_heading", "raw" (null before the first), "own"}
+var playout := Playout.new()  # the clock that the heads of the others are shown by
+var tuner := DelayTuner.new()  # the delay that the clock keeps, from how late the states come
+var body_shift := {}  # owner_id -> how far the head of that snake is shown from the head that the framework smooths, which its body goes with
+var max_extrapolation_ms := MAX_EXTRAPOLATION_MS
+var head_tick := 0  # the tick of the newest state of the heads, counted from the first one that arrived
+var _pending := []  # the states of the heads that arrived in this frame, until settle_heads gives them their tick
 var state := SnakeLogic.State.MENU
 var entities := {}  # entity id -> {"kind": SnakeLogic.KIND_*, "owner": int}
 var blips := {}  # owner_id -> entity id of its blip, one for each snake that is alive
@@ -142,6 +160,7 @@ func _process(delta: float) -> void:
 		retry_at = -1
 		_try_to_connect()
 	_read_ack(now)
+	_read_heads(now, delta)
 	_refresh_blip_scores()
 	_send_input(delta)
 	_follow_own_head(delta)
@@ -312,9 +331,105 @@ func forget_own_body() -> void:
 	own_segments = 0
 
 
-# Where an entity is drawn, in meters (x and z of the world): your own head where the prediction says, the rest
-# where the smoothing says, and what does not move (food, blips) where the server last put it. Null when the entity
-# is not known.
+# Reads the newest state of every head from the client and lets the heads move on by this frame. Your own head is read
+# too, because its states say when the server's ticks arrive, but it is not drawn from them.
+func _read_heads(now_ms: int, delta: float) -> void:
+	for id in entities:
+		if entities[id]["kind"] != SnakeLogic.KIND_HEAD:
+			continue
+		var where = client.get_property(id, "position")
+		var heading = client.get_property(id, "heading")
+		if where == null or heading == null:
+			continue
+		var smoothed = client.get_interpolated_property(id, "position")
+		observe_head(id, Vector2(where.x, where.z), float(heading), Vector2.INF if smoothed == null else Vector2(smoothed.x, smoothed.z))
+	settle_heads(now_ms, delta)
+
+
+# The newest state of a head, as the server sent it (and, for the head of another snake, where the smoothing of the framework
+# has it now). It is kept for settle_heads when it is not the one that was seen last.
+func observe_head(id: int, position: Vector2, heading: float, framework_position := Vector2.INF) -> void:
+	var entry = heads.get(id)
+	if entry == null:
+		entry = {"track": HeadTrack.new(), "fix": Correction.new(HEAD_CORRECTION_SECONDS, HEAD_SNAP_DISTANCE),
+			"last_position": position, "last_heading": heading, "framework": framework_position,
+			"shown": null, "shown_heading": null, "raw": null, "own": id == own_head}
+		heads[id] = entry
+		_pending.append({"id": id, "n": 0, "position": position, "heading": heading})
+		return
+	entry["framework"] = framework_position
+	entry["own"] = id == own_head
+	if position == entry["last_position"] and heading == entry["last_heading"]:
+		return
+	var n := SnakeLogic.ticks_between(entry["last_position"], entry["last_heading"], position, heading)
+	entry["last_position"] = position
+	entry["last_heading"] = heading
+	_pending.append({"id": id, "n": n, "position": position, "heading": heading})
+
+
+# A frame of the heads. The states that arrived since the last one count as one arrival, and the ticks that went by
+# are the least that any of the heads says (a head that was left out of a tick says more than the others, and the least is
+# what the clock of the server went through for sure). Then the clock goes on, and every head of another snake is
+# worked out from its history at the tick the clock shows: what that gets wrong, or what the clock going back does,
+# is a jump, and the jump fades out. The body of each snake is moved by how far its head is from the one that the
+# framework smooths.
+func settle_heads(now_ms: int, delta: float) -> void:
+	var advance := 0
+	for state in _pending:
+		if state["n"] > 0:
+			advance = state["n"] if advance == 0 else mini(advance, state["n"])
+	if not _pending.is_empty() and advance == 0:
+		advance = 1
+	head_tick += advance
+	for state in _pending:
+		var entry: Dictionary = heads[state["id"]]
+		if state["n"] < 0:
+			# A head that jumped, or a number that is another head now: what is known of it does not go with the new state.
+			entry["track"].clear()
+			entry["fix"].clear()
+			entry["raw"] = null
+		entry["track"].add(head_tick, state["position"], state["heading"])
+	_pending.clear()
+	if advance > 0:
+		playout.on_arrival(head_tick)
+		tuner.arrived(now_ms, head_tick, advance)
+		playout.set_delay(float(tuner.target_delay_ticks()))
+	playout.max_extrapolation_ticks = float(max_extrapolation_ms) * SnakeLogic.TICK_RATE / 1000.0
+	playout.advance(delta)
+	if not playout.is_running():
+		return
+	for id in heads:
+		var entry: Dictionary = heads[id]
+		if entry["own"]:
+			continue
+		var sample: Dictionary = entry["track"].sample(playout.display_tick(), playout.max_extrapolation_ticks)
+		if sample.is_empty():
+			continue
+		var raw: Vector2 = sample["position"]
+		var heading: float = sample["heading"]
+		if entry["raw"] != null:
+			var expected := Vector2(cos(heading), sin(heading)) * SnakeLogic.SPEED * delta
+			var jump: Vector2 = (raw - entry["raw"]) - expected
+			if jump.length() > HEAD_JUMP_THRESHOLD:
+				entry["fix"].add(-jump)
+		entry["raw"] = raw
+		entry["fix"].step(delta)
+		entry["shown"] = raw + entry["fix"].value()
+		entry["shown_heading"] = heading
+		var owner_id: int = entities.get(id, {}).get("owner", -1)
+		var framework: Vector2 = entry["framework"]
+		if owner_id >= 0 and framework != Vector2.INF:
+			body_shift[owner_id] = entry["shown"] - framework
+
+
+# Where a segment of the snake of this owner is drawn, given where the framework smooths it: moved with the head.
+func shifted_segment_position(owner_id: int, framework_position: Vector2) -> Vector2:
+	return framework_position + body_shift.get(owner_id, Vector2.ZERO)
+
+
+# Where an entity is drawn, in meters (x and z of the world): your own head where the prediction says, the heads of the
+# others where their clock says, the rest where the smoothing says, and what does not move (food, blips) where the
+# server last put it. Null when the entity is not known.
 func shown_position(id: int) -> Variant:
 	var value = null
 	var info: Dictionary = entities.get(id, {})
@@ -322,9 +437,13 @@ func shown_position(id: int) -> Variant:
 		return null
 	match info["kind"]:
 		SnakeLogic.KIND_HEAD:
+			if id != own_head and heads.has(id) and heads[id]["shown"] != null:
+				return heads[id]["shown"]
 			value = client.get_predicted_property(id, "position") if id == own_head else client.get_interpolated_property(id, "position")
 		SnakeLogic.KIND_SEGMENT:
 			value = client.get_interpolated_property(id, "position")
+			if value != null:
+				return shifted_segment_position(info["owner"], Vector2(value.x, value.z)) if info["owner"] != own_owner else Vector2(value.x, value.z)
 		_:
 			value = client.get_property(id, "position")
 	if value == null:
@@ -334,6 +453,8 @@ func shown_position(id: int) -> Variant:
 
 # Which way a head looks, in radians; null if it is not known.
 func shown_heading(id: int) -> Variant:
+	if id != own_head and heads.has(id) and heads[id]["shown_heading"] != null:
+		return heads[id]["shown_heading"]
 	var value = client.get_predicted_property(id, "heading") if id == own_head else client.get_interpolated_property(id, "heading")
 	if value == null:
 		value = client.get_property(id, "heading")
@@ -374,9 +495,15 @@ func _on_entity_removed(id: int) -> void:
 			blips.erase(info["owner"])
 		if id == own_blip:
 			own_blip = -1
+	elif info["kind"] == SnakeLogic.KIND_HEAD and id != own_head:
+		heads.erase(id)
+		_pending = _pending.filter(func(state): return state["id"] != id)
+		if not entities.values().any(func(entity): return entity["owner"] == info["owner"] and entity["kind"] == SnakeLogic.KIND_HEAD):
+			body_shift.erase(info["owner"])
 	elif id == own_head:
 		# The head of your snake is gone: it died. The server does not say why, and makes a new one a moment later.
 		own_head = -1
+		heads.erase(id)
 		own_trail.clear()
 		ping.clear_pending()
 		client.clear_prediction()
@@ -417,6 +544,12 @@ func _forget_entities() -> void:
 	own_head = -1
 	own_blip = -1
 	forget_own_body()
+	heads.clear()
+	body_shift.clear()
+	_pending.clear()
+	head_tick = 0
+	playout.reset()
+	tuner = DelayTuner.new()
 	ping.reset()
 	if state != SnakeLogic.State.MENU:
 		state = SnakeLogic.State.CONNECTING
@@ -512,4 +645,5 @@ func stats_text() -> String:
 		"food": counts[SnakeLogic.KIND_FOOD], "blips": counts[SnakeLogic.KIND_BLIP], "own_head": own_head,
 		"name": shown_name, "fps": Engine.get_frames_per_second(),
 		"ping": {"samples": ping.count(), "avg": ping.average_ms(), "worst": ping.worst_ms(), "lost": ping.lost},
-		"smoothing": client.get_interpolation_stats(), "prediction": client.get_prediction_stats()})
+		"smoothing": client.get_interpolation_stats(), "prediction": client.get_prediction_stats(),
+		"playout": {"target": tuner.target_delay_ticks(), "shown": playout.lag_ticks(), "extrapolating": playout.extrapolating_ticks(), "stalls": playout.stalls, "rewinds": playout.rewinds}})

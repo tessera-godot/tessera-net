@@ -31,6 +31,7 @@ func _initialize() -> void:
 	_check_scores_in_main()
 	_check_own_body_in_main()
 	_check_correction_settings()
+	_check_heads_in_main()
 	_check_body_trail()
 	_check_correction()
 	_check_ticks_between()
@@ -342,18 +343,18 @@ func _check_ping() -> void:
 
 
 func _check_stats_line() -> void:
-	var fields := {"state": "alive", "heads": 3, "segments": 40, "food": 12, "blips": 3, "own_head": 17, "name": "Ana", "fps": 60, "ping": {"samples": 120, "avg": 48.3, "worst": 95, "lost": 2}, "smoothing": {"stalls": 4, "gap_holds": 9, "resyncs": 1, "lag_ticks": 2.1}, "prediction": {"state": "active", "last_error": 0.012, "reconciliations": 3600, "snaps": 0}}
-	var expected := "stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, reconciliations 3600, snaps 0"
+	var fields := {"state": "alive", "heads": 3, "segments": 40, "food": 12, "blips": 3, "own_head": 17, "name": "Ana", "fps": 60, "ping": {"samples": 120, "avg": 48.3, "worst": 95, "lost": 2}, "smoothing": {"stalls": 4, "gap_holds": 9, "resyncs": 1, "lag_ticks": 2.1}, "prediction": {"state": "active", "last_error": 0.012, "reconciliations": 3600, "snaps": 0}, "playout": {"target": 3, "shown": 3.4, "extrapolating": 0.0, "stalls": 1, "rewinds": 0}}
+	var expected := "stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, reconciliations 3600, snaps 0 | heads delay target 3 ticks, shown 3.4 ticks, extrapolating 0.0, stalls 1, rewinds 0"
 	var line := SnakeLogic.stats_line(fields)
-	_check("the line of statistics has the counts, the ping, the smoothing and the prediction", line == expected, line)
+	_check("the line of statistics has the counts, the ping, the smoothing, the prediction and the heads", line == expected, line)
 	# An average of 48.6 rounds up, it is not cut.
 	fields["ping"]["avg"] = 48.6
 	_check("the average of the ping is rounded, not cut", SnakeLogic.stats_line(fields).contains("ping avg 49 ms,"), SnakeLogic.stats_line(fields))
 	fields["ping"] = {"samples": 0, "avg": -1.0, "worst": -1, "lost": 0}
 	_check("with no samples the ping group says so", SnakeLogic.stats_line(fields).contains(" | ping -- ms (no samples yet) | smoothing "), SnakeLogic.stats_line(fields))
 	var empty := SnakeLogic.stats_line({})
-	_check("an empty dictionary gives a line of zeros, not an error", empty.begins_with("stats: ") and empty.contains("heads 0, segments 0, food 0, blips 0, own head -1") and empty.contains("ping -- ms (no samples yet)") and empty.contains("stalls 0, gap_holds 0, resyncs 0, lag 0.0 ticks") and empty.contains("reconciliations 0, snaps 0"), empty)
-	_check("the line has three separators and one row", line.count(" | ") == 3 and not line.contains("\n") and empty.count(" | ") == 3 and not empty.contains("\n"))
+	_check("an empty dictionary gives a line of zeros, not an error", empty.begins_with("stats: ") and empty.contains("heads 0, segments 0, food 0, blips 0, own head -1") and empty.contains("ping -- ms (no samples yet)") and empty.contains("stalls 0, gap_holds 0, resyncs 0, lag 0.0 ticks") and empty.contains("reconciliations 0, snaps 0") and empty.contains("heads delay target 0 ticks, shown 0.0 ticks, extrapolating 0.0, stalls 0, rewinds 0"), empty)
+	_check("the line has four separators and one row", line.count(" | ") == 4 and not line.contains("\n") and empty.count(" | ") == 4 and not empty.contains("\n"))
 
 
 func _check_ping_in_main() -> void:
@@ -1120,6 +1121,170 @@ func _check_correction_settings() -> void:
 		_check("the extension has the distance from which the head jumps", is_equal_approx(main.client.snap_distance, distance), str(main.client.snap_distance))
 		_check("the extension did not refuse them", main.client.get_last_error() == "", main.client.get_last_error())
 	main.free()
+
+
+# main.gd with an own head (id 1) and the head of another snake (id 2, owner 3), outside the tree, fed with simulated states.
+func _heads_main() -> Node:
+	var main := (load("res://main.tscn") as PackedScene).instantiate()
+	main.own_owner = 7
+	main.own_head = 1
+	main.entities = {1: {"kind": SnakeLogic.KIND_HEAD, "owner": 7}, 2: {"kind": SnakeLogic.KIND_HEAD, "owner": 3}}
+	return main
+
+
+# One frame of 1/60 s: the heads that the server has just sent (a state of each, or none), and then the frame.
+func _head_frame(main: Node, now_ms: int, states: Dictionary, framework := Vector2.INF) -> void:
+	for id in states:
+		var state: Dictionary = states[id]
+		var position: Vector3 = state["position"]
+		main.observe_head(id, Vector2(position.x, position.z), state["heading"], framework)
+	main.settle_heads(now_ms, 1.0 / 60.0)
+
+
+func _check_heads_in_main() -> void:
+	var probe := (load("res://main.tscn") as PackedScene).instantiate()
+	var wired: bool = "heads" in probe and "playout" in probe and "tuner" in probe and "body_shift" in probe and probe.has_method("observe_head") and probe.has_method("settle_heads")
+	_check("main keeps the heads, the clock they are shown by and the delay tuner", wired)
+	probe.free()
+	if not wired:
+		return
+	# 1. A regular stream, one state a tick (every second frame of 1/60 s): the other head, which goes round in a circle, walks at 6 m/s and is not far
+	# behind its last state.
+	var main := _heads_main()
+	var own := {"position": Vector3(0, 0, 0), "heading": 0.0}
+	var other := {"position": Vector3(20, 0, 20), "heading": 0.5}
+	var now := 1000
+	var last_state := Vector2.ZERO
+	var positions := []
+	var farthest := 0.0
+	for frame in 90:
+		var states := {}
+		if frame % 2 == 0:
+			own = _walk_head(own, 0, 1)
+			other = _walk_head(other, 1, 1)
+			states = {1: own, 2: other}
+			last_state = Vector2(other["position"].x, other["position"].z)
+		_head_frame(main, now + roundi(frame * 1000.0 / 60.0), states)
+		var shown = main.shown_position(2)
+		if frame >= 40:
+			positions.append(shown)
+			farthest = maxf(farthest, shown.distance_to(last_state))
+	var walked := 0.0
+	for k in range(1, positions.size()):
+		walked += (positions[k] as Vector2).distance_to(positions[k - 1])
+	var speed: float = walked / (float(positions.size() - 1) / 60.0)
+	_check("in a regular stream the other head moves at about 6 m/s and is not far from its last state", speed > 5.0 and speed < 7.0 and farthest < 1.0, "%s m/s, %s m from the last state" % [speed, farthest])
+	main.free()
+	# 1b. A head that was left out of some ticks (it comes every second tick, and says 2 ticks went by) does not make the clock
+	# go faster than the heads that come every tick: the ticks that go by are the least of what the heads say.
+	main = _heads_main()
+	main.entities[4] = {"kind": SnakeLogic.KIND_HEAD, "owner": 5}
+	var always_own := {"position": Vector3(0, 0, 0), "heading": 0.0}
+	var always := {"position": Vector3(20, 0, 20), "heading": 0.5}
+	var skipping := {"position": Vector3(-20, 0, 20), "heading": 2.0}
+	for tick in range(1, 31):
+		always_own = _walk_head(always_own, 0, 1)
+		always = _walk_head(always, 1, 1)
+		var tick_states := {1: always_own, 2: always}
+		if tick % 2 == 0:
+			skipping = _walk_head(skipping, 1, 2)
+			tick_states[4] = skipping
+		_head_frame(main, now + roundi((tick - 1) * 1000.0 / 30.0), tick_states)
+		_head_frame(main, now + roundi((tick - 1) * 1000.0 / 30.0 + 1000.0 / 60.0), {})
+	_check("a head that is left out of some ticks does not make the ticks of the clock go faster", main.head_tick == 30, "%d ticks for 30 that went by" % main.head_tick)
+	main.free()
+	# 2. A pause of the network of 300 ms, and then the nine ticks at once: no step on the screen of more than half a meter.
+	main = _heads_main()
+	var drawn := _run_pause(main, 0, 9, 9)
+	_check("after a pause of the network of 300 ms the other head does not step by more than half a meter, and the correction is gone later", drawn["biggest"] < 0.5 and drawn["fix_at_end"] == Vector2.ZERO and main.playout.rewinds == 0, "%s" % [drawn])
+	main.free()
+	# 3. A pause of the server of 300 ms, and then only one tick: the head went past where it is, and comes back without a step.
+	main = _heads_main()
+	drawn = _run_pause(main, 0, 9, 1)
+	_check("after a pause of the server of 300 ms the other head, which was guessed ahead, comes back without a step of more than half a meter", drawn["biggest"] < 0.5 and drawn["fix_at_end"] == Vector2.ZERO and main.playout.rewinds == 1, "%s, %d rewinds" % [drawn, main.playout.rewinds])
+	main.free()
+	# 4. With no extrapolation the head stands still during the pause, as it did before.
+	main = _heads_main()
+	main.max_extrapolation_ms = 0
+	drawn = _run_pause(main, 0, 9, 9)
+	_check("with the extrapolation at zero the head stands still for the pause", drawn["still_frames"] >= 12, "%s" % [drawn])
+	main.free()
+	var guessing := _heads_main()
+	var guessed := _run_pause(guessing, 0, 9, 9)
+	_check("with the extrapolation at its default the head goes on during the pause", guessed["still_frames"] < 6 and guessing.max_extrapolation_ms == guessing.MAX_EXTRAPOLATION_MS and guessing.MAX_EXTRAPOLATION_MS > 0, "%s" % [guessed])
+	guessing.free()
+	# 5. The body of another snake goes with its head: the head is shown 0.8 m ahead of where the smoothing of the framework has it.
+	main = _heads_main()
+	var straight_own := {"position": Vector3(0, 0, 0), "heading": 0.0}
+	var tail := {"position": Vector3(20, 0, 20), "heading": 0.5}
+	var t := 1000
+	for frame in 60:
+		var states := {}
+		if frame % 2 == 0:
+			straight_own = _walk_head(straight_own, 0, 1)
+			tail = _walk_head(tail, 1, 1)
+			states = {1: straight_own, 2: tail}
+		var shown_before = main.shown_position(2)
+		var framework: Vector2 = (shown_before - Vector2(0.8, 0)) if shown_before != null else Vector2.INF
+		_head_frame(main, t + roundi(frame * 1000.0 / 60.0), states, framework)
+	var shift: Vector2 = main.body_shift.get(3, Vector2.ZERO)
+	var final_shown: Vector2 = main.shown_position(2)
+	var segment_at: Vector2 = main.shifted_segment_position(3, Vector2(50, 50))
+	_check("the body of the other snake is shifted with its head: the shift is the head shown minus the head of the framework, and it is the same for every segment", shift.length() > 0.5 and shift.length() < 1.5 and segment_at.distance_to(Vector2(50, 50) + shift) < 1e-6 and main.shifted_segment_position(9, Vector2(50, 50)) == Vector2(50, 50), "%s, %s" % [shift, segment_at])
+	# 6. A head that jumps by 10 m is another head: the history goes, and nothing slides.
+	var jumped_to := Vector3(60, 0, 60)
+	main.observe_head(2, Vector2(jumped_to.x, jumped_to.z), 1.0)
+	main.settle_heads(t + 2000, 1.0 / 60.0)
+	_check("a head that jumps by 10 m loses its history and leaves no correction behind", main.heads[2]["track"].count() == 1 and main.heads[2]["fix"].value() == Vector2.ZERO and (main.shown_position(2) as Vector2).distance_to(Vector2(60, 60)) < 3.0, "%d states, %s, %s" % [main.heads[2]["track"].count(), main.heads[2]["fix"].value(), main.shown_position(2)])
+	# 7. A lost connection forgets all of it.
+	main._forget_entities()
+	_check("a lost connection forgets the heads, the clock, the delay and the shifts", main.heads.is_empty() and not main.playout.is_running() and main.tuner.target_delay_ticks() == 2 and main.body_shift.is_empty() and main.playout.stalls == 0)
+	# 8. The line of statistics of a client with nothing in it.
+	var line: String = main.stats_text()
+	_check("the line of statistics of a new client has the group of the heads", line.contains("heads delay target 2 ticks, shown 0.0 ticks, extrapolating 0.0, stalls 0, rewinds 0"), line)
+	main.free()
+
+
+# A pause of the stream: 40 frames of one state a tick, `pause_ticks` ticks with no states at all (a pause of 300 ms is 9), and then
+# `arrive_ticks` ticks of the head at once (9 after a pause of the network, which went on running, and 1 after a pause of the
+# server, which did not run the ticks that it missed) and 60 frames more. Returns what happened on the screen to the other head.
+func _run_pause(main: Node, _unused: int, pause_ticks: int, arrive_ticks: int) -> Dictionary:
+	var own := {"position": Vector3(0, 0, 0), "heading": 0.0}
+	var other := {"position": Vector3(20, 0, 20), "heading": 0.5}
+	var frame := 0
+	var biggest := 0.0
+	var still := 0
+	var longest_still := 0
+	var previous = null
+	var now := 1000
+	var total := 40 + 2 * pause_ticks + 80
+	var resume := 40 + 2 * pause_ticks
+	while frame < total:
+		var states := {}
+		var live := frame < 40 and frame % 2 == 0
+		if live or frame == resume:
+			var ticks := 1 if live else arrive_ticks
+			own = _walk_head(own, 0, ticks)
+			other = _walk_head(other, 1, ticks)
+			states = {1: own, 2: other}
+		elif frame > resume and (frame - resume) % 2 == 0:
+			own = _walk_head(own, 0, 1)
+			other = _walk_head(other, 1, 1)
+			states = {1: own, 2: other}
+		_head_frame(main, now + roundi(frame * 1000.0 / 60.0), states)
+		var shown = main.shown_position(2)
+		if previous != null and shown != null:
+			var step: float = shown.distance_to(previous)
+			if frame > 45:
+				biggest = maxf(biggest, step)
+				if step < 0.01:
+					still += 1
+					longest_still = maxi(longest_still, still)
+				else:
+					still = 0
+		previous = shown
+		frame += 1
+	return {"biggest": biggest, "still_frames": longest_still, "fix_at_end": main.heads[2]["fix"].value()}
 
 
 # What world_view.gd collects from a stand-in for main.gd when the snake of the player has a body of its own.

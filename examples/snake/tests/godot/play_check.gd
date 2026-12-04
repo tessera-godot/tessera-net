@@ -88,6 +88,7 @@ func _process(_delta: float) -> bool:
 				_check("the own body is drawn along the head, one segment about 1 m behind it", body_gaps.size() > 30 and gap_median >= 0.85 and gap_median <= 1.15 and gap_max < 1.5, "median %.3f, largest %.3f, %d frames" % [gap_median, gap_max, body_gaps.size()])
 				_check("the drawn own head never jumps in a frame", head_step_max < 0.6, "%.3f m" % head_step_max)
 				_check("the prediction is corrected with the numbers of this game", is_equal_approx(main.client.smoothing_seconds, main.OWN_CORRECTION_SECONDS) and is_equal_approx(main.client.snap_distance, main.OWN_SNAP_DISTANCE), "%s s, %s m" % [main.client.smoothing_seconds, main.client.snap_distance])
+				_check("the statistics have the group of the heads, and the clock of the heads runs", main.stats_text().contains("heads delay target") and main.playout.is_running() and main.playout.display_tick() > 0.0, main.stats_text())
 				var tracker = main.get("ping")
 				var measured: bool = tracker != null and tracker.count() > 0
 				var smoothing: Dictionary = main.client.get_interpolation_stats()

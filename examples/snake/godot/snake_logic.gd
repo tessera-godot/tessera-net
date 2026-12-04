@@ -378,12 +378,14 @@ static func wants_reconnect(state: int, left_on_purpose: bool) -> bool:
 
 
 # The line of statistics from what the client knows, as a dictionary ({"state", "heads", "segments", "food", "blips",
-# "own_head", "name", "fps", and the groups "ping", "smoothing" and "prediction"}; what is missing counts as 0, and as -1 for the own head). The
+# "own_head", "name", "fps", and the groups "ping", "smoothing", "prediction" and "playout", which is the one about the
+# other heads and is written "heads delay ..."; what is missing counts as 0, and as -1 for the own head). The
 # groups are set apart by " | ": --stats prints the line as it is, and the screen puts one group on each line.
 static func stats_line(fields: Dictionary) -> String:
 	var ping: Dictionary = fields.get("ping", {})
 	var smoothing: Dictionary = fields.get("smoothing", {})
 	var prediction: Dictionary = fields.get("prediction", {})
+	var playout: Dictionary = fields.get("playout", {})
 	var ping_text := "ping -- ms (no samples yet)"
 	var samples := int(ping.get("samples", 0))
 	if samples > 0:
@@ -400,7 +402,10 @@ static func stats_line(fields: Dictionary) -> String:
 	var prediction_text := "prediction %s, last_error %.3f, reconciliations %d, snaps %d" % [
 		str(prediction.get("state", "off")), float(prediction.get("last_error", 0.0)),
 		int(prediction.get("reconciliations", 0)), int(prediction.get("snaps", 0))]
-	return " | ".join([counts, ping_text, smoothing_text, prediction_text])
+	var heads_text := "heads delay target %d ticks, shown %.1f ticks, extrapolating %.1f, stalls %d, rewinds %d" % [
+		int(playout.get("target", 0)), float(playout.get("shown", 0.0)), float(playout.get("extrapolating", 0.0)),
+		int(playout.get("stalls", 0)), int(playout.get("rewinds", 0))]
+	return " | ".join([counts, ping_text, smoothing_text, prediction_text, heads_text])
 
 
 # What the server writes on the head of a player for the input with this sequence number: 1 to 255, going round, and
