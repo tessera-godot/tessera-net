@@ -18,6 +18,9 @@ var turned := 0.0  # how far the predicted heading has turned, in radians, witho
 var error_sum := 0.0
 var error_max := 0.0
 var error_count := 0
+var previous_head = null  # where the head of your snake was drawn the frame before
+var head_step_max := 0.0
+var body_gaps := []  # how far the head is from the nearest segment of its own body that is drawn, each frame
 
 
 func _initialize() -> void:
@@ -66,6 +69,7 @@ func _process(_delta: float) -> bool:
 			if heading != null:
 				turned += wrapf(float(heading) - last_heading, -PI, PI)
 				last_heading = float(heading)
+			_look_at_the_own_body()
 			var error := float(main.client.get_prediction_stats()["last_error"])
 			error_sum += error
 			error_max = maxf(error_max, error)
@@ -77,6 +81,14 @@ func _process(_delta: float) -> bool:
 				_check("the prediction never had to snap", stats["snaps"] == 0, str(stats["snaps"]))
 				_check("the prediction stayed close to the server", error_sum / maxf(error_count, 1) < 0.12, "%.3f m" % (error_sum / maxf(error_count, 1)))
 				_check("the head is still alive", main.own_head >= 0 and main.state == SnakeLogic.State.ALIVE)
+				body_gaps.sort()
+				var gap_median: float = body_gaps[body_gaps.size() / 2] if not body_gaps.is_empty() else -1.0
+				var gap_max: float = body_gaps.back() if not body_gaps.is_empty() else -1.0
+				print("own body: median %.3f m from the head, largest %.3f m, over %d frames; largest step of the drawn head %.3f m" % [gap_median, gap_max, body_gaps.size(), head_step_max])
+				_check("the own body is drawn along the head, one segment about 1 m behind it", body_gaps.size() > 30 and gap_median >= 0.85 and gap_median <= 1.15 and gap_max < 1.5, "median %.3f, largest %.3f, %d frames" % [gap_median, gap_max, body_gaps.size()])
+				_check("the drawn own head never jumps in a frame", head_step_max < 0.6, "%.3f m" % head_step_max)
+				_check("the prediction is corrected with the numbers of this game", is_equal_approx(main.client.smoothing_seconds, main.OWN_CORRECTION_SECONDS) and is_equal_approx(main.client.snap_distance, main.OWN_SNAP_DISTANCE), "%s s, %s m" % [main.client.smoothing_seconds, main.client.snap_distance])
+				_check("the statistics have the group of the heads, and the clock of the heads runs", main.stats_text().contains("heads delay target") and main.playout.is_running() and main.playout.display_tick() > 0.0, main.stats_text())
 				var tracker = main.get("ping")
 				var measured: bool = tracker != null and tracker.count() > 0
 				var smoothing: Dictionary = main.client.get_interpolation_stats()
@@ -88,6 +100,25 @@ func _process(_delta: float) -> bool:
 				_check("the score that sizes your snake is the one of its head, and the camera looks at the world", head_score != null and main.score_of(main.own_owner) == int(head_score) and main.camera.zoom.x > 0.0, "score_of %s, head %s, zoom %s" % [main.score_of(main.own_owner), head_score, main.camera.zoom])
 				_finish()
 	return false
+
+
+# The head of your snake as it is drawn, and how far it is from the nearest segment of its body that is drawn.
+func _look_at_the_own_body() -> void:
+	var world = main.get_node_or_null("World")
+	if main.own_head < 0 or world == null:
+		return
+	var head = main.shown_position(main.own_head)
+	if head == null:
+		return
+	if previous_head != null:
+		head_step_max = maxf(head_step_max, head.distance_to(previous_head))
+	previous_head = head
+	var nearest := 1e9
+	for i in world.segment_positions.size():
+		if world.segment_own[i] == 1:
+			nearest = minf(nearest, head.distance_to(world.segment_positions[i]))
+	if nearest < 1e8:
+		body_gaps.append(nearest)
 
 
 func _next_phase() -> void:

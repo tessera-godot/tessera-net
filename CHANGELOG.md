@@ -6,7 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+- The snake client shows the bodies of the other snakes 4 ticks (about 133 ms) in the past instead of 2, so that a pause or jitter of
+  the network of up to about 100 ms does not leave the smoothing without a state. Their heads have a delay of their own (see below).
+  Only the client changed: the server and the schema are the same.
+
 ### Added
+- The snake client draws the body of your own snake along the path of its head, corrects the prediction of your head more softly,
+  keeps the other heads going for up to 300 ms when no state arrives, and chooses their delay from how late the states come. The line of
+  `--stats` and `F3` has a new group, `heads`. Only the client changed: the server and the schema are the same.
 - The head of a snake in `examples/snake` has a new property, `ack`: the server writes on it the number of the last input it
   used for that player, and the client reads it back to measure the round trip of its inputs. The client shows the average and
   the worst of the last 120 round trips, the counters of the smoothing and of the prediction, in the line of `--stats` and on `F3`.
