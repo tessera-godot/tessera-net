@@ -30,6 +30,7 @@ func _initialize() -> void:
 	_check_scene()
 	_check_scores_in_main()
 	_check_own_body_in_main()
+	_check_correction_settings()
 	_check_body_trail()
 	_check_correction()
 	_check_ticks_between()
@@ -1102,6 +1103,22 @@ func _check_own_body_in_main() -> void:
 		_check("the body of your snake follows a turn of the path and is not laid straight behind the head again", body.size() == 3 and body[0].distance_to(Vector2(12.0, 6.0)) < 1e-3 and body[1].distance_to(Vector2(12.0, 5.0)) < 1e-3 and body[2].distance_to(Vector2(11.0, 5.0)) < 1e-3, str(body))
 		main.forget_own_body()
 		_check("the path is forgotten with the head", main.own_trail.point_count() == 0 and main.own_body_points().is_empty())
+	main.free()
+
+
+# The numbers that the prediction of your head is corrected with are the ones of this game, and the extension accepts them.
+func _check_correction_settings() -> void:
+	var main := (load("res://main.tscn") as PackedScene).instantiate()
+	var wired: bool = main.has_method("apply_correction_settings") and "OWN_CORRECTION_SECONDS" in main and "OWN_SNAP_DISTANCE" in main
+	_check("main has the time and the distance of the correction of your head, and sets them", wired)
+	if wired:
+		var seconds: float = main.get("OWN_CORRECTION_SECONDS")
+		var distance: float = main.get("OWN_SNAP_DISTANCE")
+		_check("the time of the correction and the distance are in the limits that the extension accepts", seconds >= 0.0 and seconds <= 5.0 and distance > 0.0, "%s s, %s m" % [seconds, distance])
+		main.apply_correction_settings()
+		_check("the extension has the time of the correction of this game", is_equal_approx(main.client.smoothing_seconds, seconds), str(main.client.smoothing_seconds))
+		_check("the extension has the distance from which the head jumps", is_equal_approx(main.client.snap_distance, distance), str(main.client.snap_distance))
+		_check("the extension did not refuse them", main.client.get_last_error() == "", main.client.get_last_error())
 	main.free()
 
 

@@ -13,6 +13,10 @@ const DEFAULT_PORT := 7777
 # network of up to about 100 ms, and the others are shown that much further in the past.
 const INTERPOLATION_DELAY_TICKS := 4
 const INTERPOLATION_SNAP_DISTANCE := 2.5
+# How long a correction of the prediction of your own head takes to fade (seconds), and the distance from which the head
+# jumps to the server instead of sliding (meters).
+const OWN_CORRECTION_SECONDS := 0.15
+const OWN_SNAP_DISTANCE := 2.0
 
 var client := TesseraClient.new()
 var ping := PingTracker.new()  # the full round trip of our inputs, as the head says (see _read_ack)
@@ -57,6 +61,7 @@ func _ready() -> void:
 	# Before connecting is fine: the setting stays through a reconnection.
 	if client.set_interpolation(INTERPOLATION_DELAY_TICKS, INTERPOLATION_SNAP_DISTANCE) != OK:
 		push_warning("No interpolation: " + client.get_last_error())
+	apply_correction_settings()
 	client.entity_appeared.connect(_on_entity_appeared)
 	client.entity_removed.connect(_on_entity_removed)
 	client.connected.connect(_on_connected)
@@ -75,6 +80,15 @@ func _ready() -> void:
 	else:
 		menu.submitted.connect(_on_name_submitted)
 		menu.open(SnakeLogic.load_name(SnakeLogic.NAME_FILE))
+
+
+# Sets how the extension corrects the prediction of your head. Before connecting is fine: they stay through a
+# reconnection.
+func apply_correction_settings() -> void:
+	client.smoothing_seconds = OWN_CORRECTION_SECONDS
+	client.snap_distance = OWN_SNAP_DISTANCE
+	if client.get_last_error() != "":
+		push_warning("Correction settings: " + client.get_last_error())
 
 
 # Takes --host=, --port=, --name=, --turn=left|right and --stats from the arguments. A port that is not a port is
