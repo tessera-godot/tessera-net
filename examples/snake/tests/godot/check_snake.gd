@@ -33,6 +33,8 @@ func _initialize() -> void:
 	_check_correction()
 	_check_ticks_between()
 	_check_head_track()
+	_check_delay_tuner()
+	_check_playout()
 	await _check_screens()
 	await _check_arena_drawing()
 	if failures > 0:
@@ -865,3 +867,208 @@ func _check_head_track() -> void:
 		t.sample(110.5, 9.0)
 	var spent := Time.get_ticks_usec() - started
 	print("COST 128 heads with 16 states: sample %d us for all, static memory %d bytes more" % [spent, Performance.get_monitor(Performance.MEMORY_STATIC) - memory_before])
+
+
+# A small random number generator with a fixed seed (the one of the C library), so that the streams below are the same on
+# every machine. Returns a number from 0 to 1 and keeps its state in the dictionary.
+func _lcg(state: Dictionary) -> float:
+	state["s"] = (int(state["s"]) * 1103515245 + 12345) & 0x7fffffff
+	return float(state["s"]) / 2147483648.0
+
+
+const TICK_MS := 1000.0 / 30.0
+
+
+# The arrivals of a stream of states, one for each tick, `extra_ms` late each (a function of the tick), delivered in order:
+# an array of [time in ms, tick].
+func _stream(first_tick: int, count: int, extra_ms: Callable) -> Array:
+	var arrivals := []
+	var last := 0.0
+	for k in count:
+		var tick := first_tick + k
+		var at := maxf(last, float(k) * TICK_MS + float(extra_ms.call(k)))
+		last = at
+		arrivals.append([roundi(at), tick])
+	return arrivals
+
+
+func _check_delay_tuner() -> void:
+	# 1. A regular stream: the shortest delay.
+	var calm := DelayTuner.new()
+	var always_min := true
+	for arrival in _stream(0, 150, func(_k: int) -> float: return 0.0):
+		calm.arrived(arrival[0], arrival[1], 1)
+		always_min = always_min and calm.target_delay_ticks() == DelayTuner.MIN_DELAY_TICKS
+	_check("a regular stream keeps the delay at its smallest", always_min and DelayTuner.MIN_DELAY_TICKS == 2 and DelayTuner.MAX_DELAY_TICKS == 8, str(calm.target_delay_ticks()))
+	# 2. A stream that is late by 0 to 200 ms: the delay is never under how much later than the fastest arrival of the last 10 s
+	# an arrival is (worked out here the plain way), once 2 s have gone by.
+	var noisy := DelayTuner.new()
+	var rng := {"s": 12345}
+	var covered := true
+	var worst_short := 0.0
+	var window := []  # [arrival time, time that it took] of the last 10 s
+	var arrivals := _stream(0, 900, func(_k: int) -> float:
+		return 200.0 * _lcg(rng))
+	for k in arrivals.size():
+		var arrival: Array = arrivals[k]
+		noisy.arrived(arrival[0], arrival[1], 1)
+		var took: float = float(arrival[0]) - float(arrival[1]) * TICK_MS
+		window.append([arrival[0], took])
+		while window[0][0] < arrival[0] - 10000:
+			window.pop_front()
+		if arrival[0] > 2000:
+			var fastest := 1e12
+			for entry in window:
+				fastest = minf(fastest, entry[1])
+			var lateness := took - fastest
+			worst_short = maxf(worst_short, lateness - float(noisy.target_delay_ticks()) * TICK_MS)
+			covered = covered and float(noisy.target_delay_ticks()) * TICK_MS >= lateness
+	_check("with a lateness of up to 200 ms the delay ends between 5 and 8 and is never under the lateness of the arrival", covered and noisy.target_delay_ticks() >= 5 and noisy.target_delay_ticks() <= 8, "%d, %s ms short" % [noisy.target_delay_ticks(), worst_short])
+	# 3. A pause of 300 ms and then the nine ticks at once: the delay goes up to the top at that arrival.
+	var paused := DelayTuner.new()
+	for arrival in _stream(0, 91, func(_k: int) -> float: return 0.0):
+		paused.arrived(arrival[0], arrival[1], 1)
+	var before_burst := paused.target_delay_ticks()
+	paused.arrived(3300, 99, 9)
+	_check("a pause of 300 ms makes the delay go up at once, on the arrival of the nine ticks", before_burst == 2 and paused.target_delay_ticks() == 8, "%d then %d" % [before_burst, paused.target_delay_ticks()])
+	# 4. And it comes down slowly: still the top at 1.9 s, one tick a second after the 2 s of waiting, back to 2 after 7 s.
+	var seen := {}
+	var lowest := 8
+	for k in range(100, 100 + 40 * 8):
+		var at := roundi(float(k) * TICK_MS) + 0
+		paused.arrived(at, k, 1)
+		var since := (at - 3300) / 1000.0
+		lowest = mini(lowest, paused.target_delay_ticks())
+		for probe in [1.9, 2.1, 3.1, 4.1, 5.1, 6.1, 7.1]:
+			if since >= probe and not seen.has(probe):
+				seen[probe] = paused.target_delay_ticks()
+	_check("the delay stays at the top for 2 s, then comes down one tick a second to the smallest and no further", seen.get(1.9) == 8 and seen.get(2.1) == 7 and seen.get(3.1) == 6 and seen.get(4.1) == 5 and seen.get(5.1) == 4 and seen.get(6.1) == 3 and seen.get(7.1) == 2 and lowest == 2, str(seen))
+	# 5. The network gets 90 ms slower for good (90 and the margin of 20 ms are 110 ms, which is four ticks): the delay goes up, and later, when the old fast arrivals have left the 10 s
+	# that the base is taken from, it comes back down.
+	var slower := DelayTuner.new()
+	var at_10 := -1
+	var at_18 := -1
+	var after_rise := -1
+	for arrival in _stream(0, 20 * 30, func(k: int) -> float: return 0.0 if k < 150 else 90.0):
+		slower.arrived(arrival[0], arrival[1], 1)
+		if arrival[0] >= 5500 and after_rise < 0:
+			after_rise = slower.target_delay_ticks()
+		if arrival[0] >= 10000 and at_10 < 0:
+			at_10 = slower.target_delay_ticks()
+		if arrival[0] >= 18000 and at_18 < 0:
+			at_18 = slower.target_delay_ticks()
+	_check("a slower network raises the delay, and it comes back once the base has moved on", after_rise == 4 and at_10 == 4 and at_18 == 2, "%d, %d, %d" % [after_rise, at_10, at_18])
+	# 6. The oldest tick of a burst is the one that waited longest: six ticks at once after a pause of 200 ms.
+	var oldest := DelayTuner.new()
+	var newest_only := DelayTuner.new()
+	for arrival in _stream(0, 91, func(_k: int) -> float: return 0.0):
+		oldest.arrived(arrival[0], arrival[1], 1)
+		newest_only.arrived(arrival[0], arrival[1], 1)
+	oldest.arrived(3200, 96, 6)
+	newest_only.arrived(3200, 96, 1)
+	_check("the tick that waited longest in a burst is the one that counts", oldest.target_delay_ticks() == 6 and newest_only.target_delay_ticks() == 2, "%d against %d" % [oldest.target_delay_ticks(), newest_only.target_delay_ticks()])
+	# 7. Never outside 2 to 8, even when the lateness is up to two seconds.
+	var wild := DelayTuner.new()
+	var wild_rng := {"s": 99}
+	var inside := true
+	for arrival in _stream(0, 1500, func(_k: int) -> float: return 2000.0 * _lcg(wild_rng)):
+		wild.arrived(arrival[0], arrival[1], 1)
+		inside = inside and wild.target_delay_ticks() >= 2 and wild.target_delay_ticks() <= 8
+	_check("the delay stays from 2 to 8 ticks, whatever the lateness", inside)
+
+
+# Runs a play-out clock in frames of 1/60 s: before each frame the arrivals that are due (an array of [seconds, tick]), then
+# the frame. `observe` is called after each frame with the time, the clock and a dictionary of the caller (a function that is
+# made here keeps its own copy of the plain variables around it, so what it finds goes in the dictionary).
+func _drive_playout(playout: Playout, arrivals: Array, seconds: float, observe: Callable, found: Dictionary) -> void:
+	var next := 0
+	for frame in roundi(seconds * 60.0):
+		var at := float(frame) / 60.0
+		while next < arrivals.size() and arrivals[next][0] <= at + 1e-9:
+			playout.on_arrival(arrivals[next][1])
+			next += 1
+		playout.advance(1.0 / 60.0)
+		observe.call(at, playout, found)
+
+
+# One state a tick (every 1/30 s) from tick `first`, for `count` ticks, the first one at `start` seconds.
+func _regular(first: int, count: int, start: float) -> Array:
+	var arrivals := []
+	for k in count:
+		arrivals.append([start + float(k) / 30.0, first + k])
+	return arrivals
+
+
+func _check_playout() -> void:
+	# 8. The first state: the clock starts the delay and half a tick behind it.
+	var first := Playout.new()
+	first.set_delay(2.0)
+	first.on_arrival(100)
+	_check("the clock starts the delay and three quarters of a tick behind the first state", _near(first.display_tick(), 97.25) and _near(first.lag_ticks(), 2.75) and first.extrapolating_ticks() == 0.0, str(first.display_tick()))
+	# 9. A regular stream: the clock stays about the delay behind the newest state.
+	var steady := Playout.new()
+	steady.set_delay(2.0)
+	var lags := {"low": 99.0, "high": -99.0}
+	_drive_playout(steady, _regular(100, 150, 0.0), 5.0, func(at: float, p: Playout, found: Dictionary) -> void:
+		if at > 0.1:
+			found["low"] = minf(found["low"], p.lag_ticks())
+			found["high"] = maxf(found["high"], p.lag_ticks()), lags)
+	_check("in a regular stream the clock is about the delay behind the newest state, within half a tick, and never has to wait", lags["low"] >= 1.4 and lags["high"] <= 2.6 and steady.stalls == 0 and steady.rewinds == 0 and steady.resyncs == 0, "from %s to %s, %d stalls, %d rewinds, %d resyncs" % [lags["low"], lags["high"], steady.stalls, steady.rewinds, steady.resyncs])
+	# 10. The states stop at tick 100: the clock goes past it, as far as the limit and no further, and that is one stall.
+	var silent := Playout.new()
+	silent.set_delay(2.0)
+	var quiet := {"passed": false, "most": 0.0}
+	_drive_playout(silent, [[0.0, 100]], 3.0, func(_at: float, p: Playout, found: Dictionary) -> void:
+		found["passed"] = found["passed"] or p.display_tick() > 100.0
+		found["most"] = maxf(found["most"], p.extrapolating_ticks()), quiet)
+	_check("with no states the clock goes past the newest one up to the limit of 9 ticks and stops there, counting one stall", quiet["passed"] and _near(quiet["most"], 9.0) and _near(silent.extrapolating_ticks(), 9.0) and silent.stalls == 1, "%s, %d stalls" % [quiet, silent.stalls])
+	# 11. A pause of the network: the states stop for 0.4 s and then all that the server did comes at once. The clock never goes
+	# back, and never jumps by more than a tick.
+	var burst := _regular(100, 31, 0.0)
+	burst.append_array(_regular(142, 60, 1.3))
+	var network := Playout.new()
+	network.set_delay(2.0)
+	var after_network := {"previous": -1.0, "smooth": true, "biggest": 0.0, "final_lag": 0.0}
+	_drive_playout(network, burst, 3.0, func(at: float, p: Playout, found: Dictionary) -> void:
+		if found["previous"] >= 0.0:
+			found["smooth"] = found["smooth"] and p.display_tick() >= found["previous"]
+			found["biggest"] = maxf(found["biggest"], p.display_tick() - found["previous"])
+		found["previous"] = p.display_tick()
+		if at > 2.9:
+			found["final_lag"] = p.lag_ticks(), after_network)
+	_check("after a pause of the network the clock never goes back, never jumps by a tick, and comes back to the delay", after_network["smooth"] and after_network["biggest"] <= 1.0 and after_network["final_lag"] >= 1.4 and after_network["final_lag"] <= 2.6 and network.rewinds == 0 and network.resyncs == 0, "%s, %d rewinds, %d resyncs" % [after_network, network.rewinds, network.resyncs])
+	# 12. A pause of the server: the states stop for 0.5 s and then only the next one comes (the server does not run the ticks
+	# that it missed). The clock has gone past the newest state, and has to come back.
+	var server_pause := _regular(100, 31, 0.0)
+	server_pause.append_array(_regular(131, 60, 1.5))
+	var stopped := Playout.new()
+	stopped.set_delay(2.0)
+	var around := {"before": 0.0, "after": 0.0}
+	_drive_playout(stopped, server_pause, 3.0, func(at: float, p: Playout, found: Dictionary) -> void:
+		if at > 1.45 and at < 1.47:
+			found["before"] = p.display_tick()
+		if at >= 1.5 and found["after"] == 0.0:
+			found["after"] = p.display_tick(), around)
+	_check("after a pause of the server the clock, which went past the newest state, comes back to the delay", stopped.rewinds == 1 and around["before"] > 135.0 and around["after"] < 131.0 and around["after"] >= 128.5, "%d rewinds, %s" % [stopped.rewinds, around])
+	# 13. A new delay of 5: the clock slows down to it a little, it does not stop and does not jump.
+	var changing := Playout.new()
+	changing.set_delay(2.0)
+	var slowing := {"last": -1.0, "back": true, "stops": true, "jumps": true, "changed": false, "lag": 0.0}
+	_drive_playout(changing, _regular(100, 300, 0.0), 8.0, func(at: float, p: Playout, found: Dictionary) -> void:
+		if at >= 2.0 and not found["changed"]:
+			found["changed"] = true
+			p.set_delay(5.0)
+		elif found["last"] >= 0.0:
+			var step: float = p.display_tick() - found["last"]
+			found["back"] = found["back"] and step >= 0.0
+			found["stops"] = found["stops"] and step >= 0.89 * 0.5 - 1e-9
+			found["jumps"] = found["jumps"] and step <= 1.11 * 0.5 + 1e-9
+		found["last"] = p.display_tick()
+		if at > 7.9:
+			found["lag"] = p.lag_ticks(), slowing)
+	_check("a longer delay is reached by running a little slower, with no pause and no jump", slowing["back"] and slowing["stops"] and slowing["jumps"] and slowing["lag"] >= 4.4 and slowing["lag"] <= 5.6 and changing.rewinds == 0 and changing.resyncs == 0, "%s, %d rewinds, %d resyncs" % [slowing, changing.rewinds, changing.resyncs])
+	# 14. Far behind its target: it goes to it and counts a resync (the run stops at the frame of the arrival).
+	var behind := Playout.new()
+	behind.set_delay(2.0)
+	_drive_playout(behind, [[0.0, 100], [0.5, 140]], 0.52, func(_at: float, _p: Playout, _found: Dictionary) -> void: pass, {})
+	_check("a clock that is more than 4 ticks behind its target goes to it and counts a resync", behind.resyncs == 1 and behind.lag_ticks() >= 1.9 and behind.lag_ticks() <= 2.6, "%d resyncs, lag %s" % [behind.resyncs, behind.lag_ticks()])
