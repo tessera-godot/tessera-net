@@ -232,7 +232,9 @@ is set up for HTTP by default, so the service has no domain and no proxy setting
 
     docker compose -f examples/snake/deploy/docker-compose.yml up --build -d
 
-In Coolify the steps are these. The image builds there with them; we have not yet checked a game from outside:
+In Coolify the steps are these. The image builds there with them, and we have played against it from outside, with two players
+on different networks (about 270 ms of ping, and pauses of the server host of up to a few hundred milliseconds that the client
+has to hide, see "How the client hides a bad network" above):
 
 1. Add a new resource from the repository (public or private) and choose the Docker Compose build pack.
 2. Set the base directory to `/examples/snake/deploy` and the Docker Compose location to `/docker-compose.yml`. Coolify runs

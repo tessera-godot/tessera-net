@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Changed
+- The README of the snake example now says that a game against the container on Coolify was played from outside, with two players on
+  different networks. It was not measured in a way that can be repeated, and the server has no authentication and no encryption.
 - The snake client shows the bodies of the other snakes 4 ticks (about 133 ms) in the past instead of 2, so that a pause or jitter of
   the network of up to about 100 ms does not leave the smoothing without a state. Their heads have a delay of their own (see below).
   Only the client changed: the server and the schema are the same.
