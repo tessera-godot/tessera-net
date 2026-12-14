@@ -291,6 +291,7 @@ already connecting.
 | `get_connection_id()` | The id the server gave this client, or -1 while the state is not `CONNECTED`. The number can be one an earlier connection had: the server gives out the lowest free one. |
 | `set_prediction(...)`, `clear_prediction()`, `get_predicted_property(...)`, `is_predicting()`, `get_prediction_stats()` | Predict the player's own entity. See [Predict your player](#predict-your-player). |
 | `set_interpolation(...)`, `clear_interpolation()`, `get_interpolated_property(...)`, `is_interpolating()`, `get_interpolation_stats()` | Show the other entities a little in the past, smoothed. See [Smooth the other entities](#smooth-the-other-entities). |
+| `get_confirmed_input_sequence()`, `get_input_round_trip()` | Which input the server used last, and how long the inputs take to come back. See [Know how the network is doing](#know-how-the-network-is-doing). |
 | `get_state()` | One of `TesseraClient.State.CONNECTING`, `HANDSHAKING`, `CONNECTED`, `REJECTED`, `DISCONNECTED`. A new client is `DISCONNECTED`. |
 | `get_rejection()` | Why the server said no. Empty unless the state is `REJECTED`. |
 | `get_last_error()` | The reason the last `connect_to` failed, or the last `poll()` hit a problem it could not report any other way. |
@@ -471,6 +472,41 @@ var position = client.get_predicted_property(id, "position") if id == own_entity
   ms and reading every position about 0.12 ms on the machine where it was measured; each entity holds about 260 bytes
   while interpolation is on. It costs nothing while it is off.
 
+## Know how the network is doing
+
+Two calls tell a game how the connection is behaving, so that it can show a ping, warn the player, or choose how much to
+hide the delay. They need nothing set up: they work from the inputs you already send with `send_input`.
+
+| Call | What it gives |
+|---|---|
+| `get_confirmed_input_sequence()` | The sequence number of the newest input the server says it used (the number `send_input` returned for it), or 0 when there is none yet. It only goes forward, and goes back to 0 when the connection ends. It is a 64-bit `int`, so it never turns negative as the numbers go round. |
+| `get_input_round_trip()` | A dictionary with the round trip of the last 120 inputs that were confirmed, in milliseconds of the Godot clock: `samples` (an `int`), `mean_ms`, `worst_ms` and `last_ms` (floats, -1.0 while there are no samples) and `silent_ms` (an `int`). |
+
+`silent_ms` is 0 when no input waits to be confirmed. Otherwise it is how long it has been since the server last
+confirmed something new, or since the oldest waiting input was sent if that is later. So it grows when the server or the
+network goes quiet while the player keeps sending inputs, and it stays at 0 for a player who sends none (a menu, a dead
+character). A game can count an input as lost when it goes out while `silent_ms` is above a limit it chooses. The
+snake example uses 2 seconds.
+
+```gdscript
+func _process(_delta: float) -> void:
+	client.poll()
+	var trip := client.get_input_round_trip()
+	if trip["samples"] > 0:
+		ping_label.text = "ping %d ms" % roundi(trip["mean_ms"])
+	if trip["silent_ms"] > 1000:
+		ping_label.text += " (nothing from the server for %d ms)" % trip["silent_ms"]
+```
+
+- **It is the latency of an input, not a ping.** The time runs from `send_input` to the state that shows the server used
+  that input. It cannot be lower than one to two ticks of the server (33 to 66 ms at 30 ticks a second), because the server
+  uses an input in its next tick and says so in the buffer after that. A ping of a few milliseconds is not possible with
+  this number, and it is the number that matters for how the game feels.
+- **Only inputs that were sent count,** so a player who sends nothing has no new samples.
+- **The resolution is 1 ms,** the one of `Time.get_ticks_msec()`, which is the clock it uses.
+- **It starts again** on every connection and when you leave, and it is safe to call in any state (before connecting it
+  gives no samples, and 0).
+
 ## Reconnecting
 
 A connection can end without your script asking: the server stops, the network breaks, or the server lets go of a client
@@ -595,7 +631,8 @@ of a connection that ended. A client that comes back is a new player, always.
 
 ## What the client does not do
 
-The client sends input (see [Send input](#send-input)), can predict the player's own entity (see
+The client sends input (see [Send input](#send-input)), tells you how the connection is doing (see
+[Know how the network is doing](#know-how-the-network-is-doing)), can predict the player's own entity (see
 [Predict your player](#predict-your-player)) and can show the other entities smoothed, a little in the past (see
 [Smooth the other entities](#smooth-the-other-entities)). It does not extrapolate, does not compensate for the delay of
 the other entities when you aim at them, and the server is not a Godot node. There is no editor plugin. The description
