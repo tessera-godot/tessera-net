@@ -27,8 +27,8 @@ struct InputRoundTripStats {
 class InputRoundTrip {
 public:
     static constexpr uint32_t kWindow = 120; ///< Round trips kept for the mean and the worst.
-    static constexpr uint32_t kMaxWaiting =
-        256; ///< Inputs that wait for a confirmation; the oldest is dropped.
+    /// Inputs that wait for a confirmation; the oldest is dropped (the silence still counts from it).
+    static constexpr uint32_t kMaxWaiting = 256;
 
     /// An input with this sequence number was sent at `now_ms`. A sequence of 0, or one already waiting, is
     /// ignored.
@@ -42,8 +42,10 @@ public:
     bool Confirmed(uint32_t sequence, int64_t now_ms) noexcept;
 
     /// The numbers now. `silent_ms` is 0 when no input waits for a confirmation; otherwise it is the time
-    /// from the later of the last news and the sending of the oldest waiting input until `now_ms`, so a
-    /// player who sends nothing is never silent.
+    /// from the later of the last news and the sending of the oldest input that was not confirmed (one that
+    /// left a full ring counts too) until `now_ms`. A player who sends nothing has no input that waits, so
+    /// the number stays 0 for them; it is also 0 when the server has nothing new to say about the inputs,
+    /// which a quiet scene can look like, so read it only while inputs are going out.
     InputRoundTripStats Stats(int64_t now_ms) const noexcept;
 
     /// How many inputs wait for a confirmation.
@@ -70,6 +72,8 @@ private:
     uint32_t last_confirmed_ = 0;
     int64_t last_news_ms_ = 0;
     bool any_news_ = false;
+    int64_t dropped_sent_ms_ = 0; // when the first input that left a full ring was sent, while no news came
+    bool any_dropped_ = false;
 };
 
 } // namespace tessera::net

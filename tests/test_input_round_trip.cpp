@@ -135,6 +135,8 @@ TESSERA_TEST(round_trip_a_full_ring_drops_the_oldest_input) {
         rt.Sent(i, static_cast<int64_t>(i));
     }
     TESSERA_CHECK(rt.Waiting() == 256);
+    // The silence goes back to the first input that was never confirmed, the ones that left the ring too.
+    TESSERA_CHECK(rt.Stats(1000).silent_ms == 999);
     // The input 10 left the ring: the confirmation is news, with no sample.
     TESSERA_CHECK(rt.Confirmed(10, 1000));
     TESSERA_CHECK(rt.Stats(1000).samples == 0);
@@ -142,6 +144,26 @@ TESSERA_TEST(round_trip_a_full_ring_drops_the_oldest_input) {
     TESSERA_CHECK(rt.Confirmed(100, 1100));
     TESSERA_CHECK(rt.Stats(1100).samples == 1 && rt.Stats(1100).last_ms == 1000.0);
     TESSERA_CHECK(rt.Waiting() == 200);
+}
+
+TESSERA_TEST(round_trip_silence_goes_on_growing_after_the_ring_is_full) {
+    InputRoundTrip rt;
+    // 300 inputs 10 ms apart and not one confirmation: the first 44 left the ring, and the silence is still
+    // measured from the first of them.
+    for (uint32_t i = 1; i <= 300; ++i) {
+        rt.Sent(i, static_cast<int64_t>(i) * 10);
+    }
+    TESSERA_CHECK(rt.Waiting() == 256);
+    TESSERA_CHECK(rt.Stats(3000).silent_ms == 2990);
+    TESSERA_CHECK(rt.Stats(5000).silent_ms == 4990);
+    TESSERA_CHECK(rt.Stats(60000).silent_ms == 59990);
+    // News starts the count again, and what left the ring before it does not matter any more.
+    TESSERA_CHECK(rt.Confirmed(100, 6000));
+    TESSERA_CHECK(rt.Stats(6100).silent_ms == 100);
+    TESSERA_CHECK(rt.Confirmed(300, 7000));
+    TESSERA_CHECK(rt.Stats(7500).silent_ms == 0); // nothing waits
+    rt.Sent(301, 8000);
+    TESSERA_CHECK(rt.Stats(8500).silent_ms == 500);
 }
 
 TESSERA_TEST(round_trip_a_clock_that_goes_back_gives_zero_not_a_negative) {

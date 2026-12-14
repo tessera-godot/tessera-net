@@ -24,6 +24,10 @@ void InputRoundTrip::Sent(uint32_t sequence, int64_t now_ms) noexcept {
         }
     }
     if (count_ == kMaxWaiting) {
+        if (!any_dropped_) {
+            dropped_sent_ms_ = waiting_[head_].sent_ms; // the silence still counts from it
+            any_dropped_ = true;
+        }
         head_ = (head_ + 1) % kMaxWaiting; // the oldest goes
         --count_;
     }
@@ -46,6 +50,7 @@ bool InputRoundTrip::Confirmed(uint32_t sequence, int64_t now_ms) noexcept {
     last_confirmed_ = sequence;
     last_news_ms_ = now_ms;
     any_news_ = true;
+    any_dropped_ = false; // the news is later than anything that left the ring
     return true;
 }
 
@@ -74,7 +79,7 @@ InputRoundTripStats InputRoundTrip::Stats(int64_t now_ms) const noexcept {
         stats.last_ms = static_cast<double>(samples_[(sample_head_ + sample_count_ - 1) % kWindow]);
     }
     if (count_ > 0) {
-        int64_t since = waiting_[head_].sent_ms;
+        int64_t since = any_dropped_ ? dropped_sent_ms_ : waiting_[head_].sent_ms;
         if (any_news_) {
             since = std::max(since, last_news_ms_);
         }
@@ -96,6 +101,8 @@ void InputRoundTrip::Reset() noexcept {
     last_confirmed_ = 0;
     last_news_ms_ = 0;
     any_news_ = false;
+    dropped_sent_ms_ = 0;
+    any_dropped_ = false;
 }
 
 } // namespace tessera::net
