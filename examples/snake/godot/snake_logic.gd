@@ -408,7 +408,11 @@ static func stats_line(fields: Dictionary) -> String:
 	return " | ".join([counts, ping_text, smoothing_text, prediction_text, heads_text])
 
 
-# What the server writes on the head of a player for the input with this sequence number: 1 to 255, going round, and
-# 0 only for no input at all. It has to be the same as Game::AckOf in examples/snake/server/game.hpp.
-static func ack_of(sequence: int) -> int:
-	return 0 if sequence <= 0 else (sequence - 1) % 255 + 1
+# The group "ping" of the line of statistics, from what the client says about the round trip of the inputs
+# (TesseraClient.get_input_round_trip) and from how many inputs the game counted as lost.
+static func ping_fields(round_trip: Dictionary, lost: int) -> Dictionary:
+	return {
+		"samples": int(round_trip.get("samples", 0)),
+		"avg": float(round_trip.get("mean_ms", -1.0)),
+		"worst": int(round_trip.get("worst_ms", -1.0)),
+		"lost": lost}

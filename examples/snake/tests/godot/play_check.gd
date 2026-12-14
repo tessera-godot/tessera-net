@@ -89,13 +89,13 @@ func _process(_delta: float) -> bool:
 				_check("the drawn own head never jumps in a frame", head_step_max < 0.6, "%.3f m" % head_step_max)
 				_check("the prediction is corrected with the numbers of this game", is_equal_approx(main.client.smoothing_seconds, main.OWN_CORRECTION_SECONDS) and is_equal_approx(main.client.snap_distance, main.OWN_SNAP_DISTANCE), "%s s, %s m" % [main.client.smoothing_seconds, main.client.snap_distance])
 				_check("the statistics have the group of the heads, and the clock of the heads runs", main.stats_text().contains("heads delay target") and main.playout.is_running() and main.playout.display_tick() > 0.0, main.stats_text())
-				var tracker = main.get("ping")
-				var measured: bool = tracker != null and tracker.count() > 0
+				var round_trip: Dictionary = main.client.get_input_round_trip()
+				var measured: bool = round_trip["samples"] > 0 and main.client.get_confirmed_input_sequence() > 0
 				var smoothing: Dictionary = main.client.get_interpolation_stats()
 				if measured:
-					print("ping avg %.1f ms, worst %d ms, lost %d, %d samples, stalls %d, gap_holds %d, resyncs %d" % [tracker.average_ms(), tracker.worst_ms(), tracker.lost, tracker.count(), smoothing["stalls"], smoothing["gap_holds"], smoothing["resyncs"]])
-				_check("the client measured a ping", measured, "no tracker or no samples")
-				_check("the ping on this machine is under 150 ms and nothing was lost", measured and tracker.average_ms() < 150.0 and tracker.lost == 0, "average %s, lost %s" % [tracker.average_ms() if measured else "none", tracker.lost if measured else "none"])
+					print("ping avg %.1f ms, worst %d ms, lost %d, %d samples, stalls %d, gap_holds %d, resyncs %d" % [round_trip["mean_ms"], int(round_trip["worst_ms"]), main.inputs_lost, round_trip["samples"], smoothing["stalls"], smoothing["gap_holds"], smoothing["resyncs"]])
+				_check("the client measured a ping", measured, "no samples or nothing confirmed")
+				_check("the ping on this machine is under 150 ms and nothing was lost", measured and round_trip["mean_ms"] < 150.0 and main.inputs_lost == 0, "average %s, lost %s" % [round_trip["mean_ms"], main.inputs_lost])
 				var head_score = main.client.get_property(main.own_head, "score") if main.own_head >= 0 else null
 				_check("the score that sizes your snake is the one of its head, and the camera looks at the world", head_score != null and main.score_of(main.own_owner) == int(head_score) and main.camera.zoom.x > 0.0, "score_of %s, head %s, zoom %s" % [main.score_of(main.own_owner), head_score, main.camera.zoom])
 				_finish()
