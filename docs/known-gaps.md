@@ -45,6 +45,11 @@ could offer instead. Nothing here is a bug; these are the places where a game ha
 16. **The food of a dead snake says whose it was with a number.** There is no kind of property that refers to another entity or to a
     player, so the piece has an integer of 17 bits, the number of the snake plus one, and 0 means nobody. It is sent when the piece
     is made and again when the mark goes away.
+17. **The server says which input it used only inside a state buffer.** A client that measures the round trip of its inputs
+    (`get_input_round_trip()`) hears nothing if the buffer that said so is lost in a scene that stays still, because a buffer
+    with nothing new is not sent again, and the confirmations wait while the byte budget holds entities back. `silent_ms`
+    then grows without the connection being lost. The example counts such inputs in `lost` all the same (it is not a count
+    of lost packets). A message of its own for the confirmation would fix it, and costs bytes in every tick.
 
 ## What it costs
 

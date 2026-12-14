@@ -114,8 +114,8 @@ image), and no line at all when that is 0. The numbers here only show the shape 
 
 `tps` is how many ticks a second the server really ran in that interval, `worst_gap_ms` the longest time between the starts of two ticks,
 and `late` how many ticks started more than one and a half periods (50 ms) after the one before. A server that keeps up says about 30,
-about 33 and 0. The gap is measured between the starts of the network phase of two ticks, so a pause of the whole process shows up in it, and so
-does a tick of the game that takes long, as a longer gap. The time the game spends simulating by itself is not in the line. When `late` is above 0 at the
+about 33 and 0. The instant of a tick is taken at the end of its network phase, so a pause of the whole process shows up in the gap, and so
+does a tick of the game that takes long to simulate. The time the game spends simulating by itself is not in the line. When `late` is above 0 at the
 same time as the ping goes up, the server paused; with a normal `pace` and a high ping, it is the network.
 
 ## How the client hides a bad network

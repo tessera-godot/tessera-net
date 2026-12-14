@@ -484,9 +484,14 @@ hide the delay. They need nothing set up: they work from the inputs you already 
 
 `silent_ms` is 0 when no input waits to be confirmed. Otherwise it is how long it has been since the server last
 confirmed something new, or since the oldest waiting input was sent if that is later. So it grows when the server or the
-network goes quiet while the player keeps sending inputs, and it stays at 0 for a player who sends none (a menu, a dead
+network goes quiet while the player keeps sending inputs, and it is 0 for a player who sends none (a menu, a dead
 character). A game can count an input as lost when it goes out while `silent_ms` is above a limit it chooses. The
 snake example uses 2 seconds.
+
+It is a hint and not proof that the connection is lost, for two reasons. The server does not send a state buffer when
+nothing changed for the player, so if the one that confirmed an input is lost while the scene stays still, nothing says it
+again until something changes, and `silent_ms` goes on growing. And while the byte budget holds entities back, the
+confirmations wait too. A game that must know whether the server is there should also look at `get_state()`.
 
 ```gdscript
 func _process(_delta: float) -> void:
@@ -495,7 +500,7 @@ func _process(_delta: float) -> void:
 	if trip["samples"] > 0:
 		ping_label.text = "ping %d ms" % roundi(trip["mean_ms"])
 	if trip["silent_ms"] > 1000:
-		ping_label.text += " (nothing from the server for %d ms)" % trip["silent_ms"]
+		ping_label.text += " (no news of your inputs for %d ms)" % trip["silent_ms"]
 ```
 
 - **It is the latency of an input, not a ping.** The time runs from `send_input` to the state that shows the server used

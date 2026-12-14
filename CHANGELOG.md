@@ -7,9 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Changed
-- The snake example no longer has the property `ack` on its head, nor its own `pace` line: the client of the framework measures
-  the ping and the server of the framework writes the `pace` line. The schema of the example changed, so a client and a server
-  have to be built from the same commit.
+- The schema of the snake example changed (its hash is new), so a client and a server have to be built from the same commit.
 - The README of the snake example now says that a game against the container on Coolify was played from outside, with two players on
   different networks. It was not measured in a way that can be repeated, and the server has no authentication and no encryption.
 - The snake client shows the bodies of the other snakes 4 ticks (about 133 ms) in the past instead of 2, so that a pause or jitter of
@@ -27,7 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `TesseraClient` has two new calls: `get_confirmed_input_sequence()` and `get_input_round_trip()` (a dictionary with `samples`,
   `mean_ms`, `worst_ms`, `last_ms` and `silent_ms`), measured with the clock of Godot. The guide has a section about them.
 - The server writes a `pace` line right after each `summary` line, with the ticks a second that really ran, the longest time
-  between the start of two ticks and how many ticks came late, in the same window and with the same `summary_interval`.
+  between two ticks and how many ticks came late, in the same window and with the same `summary_interval`.
 - The snake client shows the average and the worst of the last 120 round trips of its inputs, the counters of the smoothing and
   of the prediction, in the line of `--stats` and on `F3`. The ping comes from `get_input_round_trip()`, and `lost` counts the
   inputs sent while the server had been silent about the inputs for 2 seconds or more.

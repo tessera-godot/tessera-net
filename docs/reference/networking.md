@@ -284,8 +284,10 @@ const InputRoundTripStats stats = round_trip.Stats(now_ms);
   them, but only the newest was seen. It returns false, and changes nothing, for 0 and for an old number.
 - `Stats` gives `samples`, `mean_ms`, `worst_ms` and `last_ms` over the newest 120 round trips, with -1.0 while there are
   none, and `silent_ms`: 0 when no input waits for a confirmation, otherwise the time since the later of the last news
-  and the sending of the oldest input that waits. A player who sends nothing is never silent, and a silent server shows
-  as a `silent_ms` that grows while inputs keep going out.
+  and the sending of the oldest input that waits. A player who sends nothing has no input that waits, so their `silent_ms` is 0. The silence counts from the
+  first input that was never confirmed even after more than 256 of them went out. It is not proof of a lost connection:
+  a state buffer is not sent when nothing changed for the player, so a confirmation lost in a scene that stays still is not
+  sent again, and confirmations wait while the byte budget holds entities back.
 - It measures the latency of an input until the state that reflects it, which is what a game cares about, and not the
   time of a ping. It has a floor of one to two ticks of the server (33 to 66 ms at 30 ticks a second): the server uses an
   input in its next tick and the confirmation comes in the buffer after it. Nothing here allocates.
@@ -611,9 +613,9 @@ messages, not the bytes ENet puts on the wire (`Wire()` has those).
 
 Right after each summary line comes a line about how the ticks ran in the same window, for example
 `pace tps=29.97 worst_gap_ms=41.3 late=2`: the ticks per second, the longest time between the start of two ticks, and
-how many of those gaps were longer than one and a half ticks (`late`, a tick that came late). The gap is measured
-between the starts of the network phase of two ticks, so a pause of the whole process shows up in it, and a game
-that takes long to simulate does too, as a longer gap; the time of the simulation by itself is not in the line. A gap
+how many of those gaps were longer than one and a half ticks (`late`, a tick that came late). The instant of a
+tick is taken at the end of its network phase, so a pause of the whole process shows up in the gap, and a game that
+takes long to simulate does too, as a longer gap; the time of the simulation by itself is not in the line. A gap
 between the last tick of one window and the first of the next counts in the next window, so a stall at the turn of a
 window is not lost. `pace` has no setting of its own: it goes with `summary_interval`, and there is none when that is 0.
 When a game looks like it has a bad connection, `late` above 0 while the ping goes up means the server paused, not the
