@@ -114,8 +114,9 @@ public:
     // samples) and silent_ms (an int): 0 when no input waits, otherwise the time since the server last
     // confirmed something new or since the oldest waiting input was sent, whichever is later. Only inputs
     // that were sent count, and the time is never less than one to two ticks of the server, because the
-    // confirmation comes in the next state buffer. It starts again on each connection and when leaving, and
-    // is safe to call in any state.
+    // confirmation comes in the next state buffer. The server may have nothing new to say for a while (a
+    // scene that does not change sends no state), so a large silent_ms is a hint and not proof of a lost
+    // connection. It starts again on each connection and when leaving, and is safe to call in any state.
     Dictionary get_input_round_trip() const;
 
     int get_state() const;

@@ -365,6 +365,23 @@ TESSERA_TEST(a_slow_gap_is_not_late_until_past_one_and_a_half_periods) {
     }
 }
 
+TESSERA_TEST(a_gap_of_exactly_one_and_a_half_periods_is_not_late) {
+    // 1.5 periods of 1/32 s is 46875 microseconds, which both sides of the comparison hold exactly.
+    for (const int64_t step : {int64_t{46875}, int64_t{46876}}) {
+        Lines lines;
+        Logger log(LogLevel::Debug, lines.Sink());
+        SummaryReporter reporter(1, log, kPeriod);
+        std::vector<int64_t> micros;
+        Regular(micros, 0, step, 23);
+        Feed(reporter, micros);
+        const std::vector<std::string> pace = PaceLines(lines);
+        TESSERA_CHECK(pace.size() == 1);
+        if (pace.size() == 1) {
+            TESSERA_CHECK(EndsWith(pace[0], step == 46875 ? " late=0" : " late=22"));
+        }
+    }
+}
+
 TESSERA_TEST(a_stall_is_the_worst_gap) {
     Lines lines;
     Logger log(LogLevel::Debug, lines.Sink());
@@ -473,4 +490,15 @@ TESSERA_TEST(host_writes_a_pace_line_when_enabled) {
     runner.join();
     TESSERA_CHECK(lines.Has("pace tps="));
     TESSERA_CHECK(lines.Has("late="));
+    // The numbers of the first pace line are those of a host that keeps its rate: loose bounds, because the
+    // test runs on machines of every speed.
+    const std::vector<std::string> pace = PaceLines(lines);
+    TESSERA_CHECK(!pace.empty());
+    if (!pace.empty()) {
+        const std::string& line = pace[0];
+        const double tps = std::stod(line.substr(line.find("tps=") + 4));
+        const unsigned long late = std::stoul(line.substr(line.find("late=") + 5));
+        TESSERA_CHECK(tps > 25.0 && tps < 75.0);
+        TESSERA_CHECK(late <= 5);
+    }
 }

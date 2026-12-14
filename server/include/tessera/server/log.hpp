@@ -81,8 +81,9 @@ std::string FormatPace(double ticks_per_second, double worst_gap_ms, uint32_t la
 /// Given the time a tick should take, it also says how the ticks really ran: right after each summary line it
 /// writes a pace line for the same window, with the ticks per second, the longest time between the start of
 /// two ticks and how many of those gaps were longer than one and a half ticks (a tick that came late). The
-/// gap is measured between the starts of the network phase of two ticks, so a pause of the whole process
-/// shows up in it, while the time the game takes to simulate does not.
+/// instant of a tick is taken at the end of its network phase, so a pause of the whole process shows up in
+/// the gap, and so does a game that takes long to simulate; the time of the simulation by itself is not in
+/// the line.
 class SummaryReporter {
 public:
     using Clock = std::chrono::steady_clock;

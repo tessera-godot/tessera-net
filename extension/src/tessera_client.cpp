@@ -442,6 +442,11 @@ int64_t TesseraClient::get_confirmed_input_sequence() const {
 
 Dictionary TesseraClient::get_input_round_trip() const {
     Dictionary result;
+    result["samples"] = static_cast<int64_t>(0);
+    result["mean_ms"] = -1.0;
+    result["worst_ms"] = -1.0;
+    result["last_ms"] = -1.0;
+    result["silent_ms"] = static_cast<int64_t>(0);
     try {
         const net::InputRoundTripStats stats = session_.InputRoundTripReport();
         result["samples"] = static_cast<int64_t>(stats.samples);
