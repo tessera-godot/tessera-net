@@ -1903,3 +1903,127 @@ TESSERA_TEST(session_survives_several_drops_in_a_row) {
         TESSERA_CHECK(session.Entities().empty());
     }
 }
+
+namespace {
+
+// The time of a test: the tests move it by hand, so that the numbers do not depend on how fast the machine
+// is.
+struct FakeClock {
+    int64_t now = 0;
+    ClockMs Get() {
+        return [this] { return now; };
+    }
+};
+
+// One tick of 10 ms of the fake time, for a session that has this clock.
+void Tick(World& world, FakeClock& clock, ClientSession& session, std::vector<SessionEvent>& events) {
+    clock.now += 10;
+    world.Step(&session, &events);
+}
+
+} // namespace
+
+TESSERA_TEST(session_without_inputs_reports_no_confirmation) {
+    FakeClock clock;
+    ClientSession session(NoTransport(), clock.Get());
+    TESSERA_CHECK(session.ConfirmedInputSequence() == 0);
+    const net::InputRoundTripStats stats = session.InputRoundTripReport();
+    TESSERA_CHECK(stats.samples == 0);
+    TESSERA_CHECK(stats.mean_ms == -1.0 && stats.worst_ms == -1.0 && stats.last_ms == -1.0);
+    TESSERA_CHECK(stats.silent_ms == 0);
+}
+
+TESSERA_TEST(session_measures_the_round_trip_of_its_inputs_with_the_clock_it_was_given) {
+    server::example::ExampleGame game(0, false, true);
+    World world(game);
+    FakeClock clock;
+    ClientSession session(world.Factory(), clock.Get());
+    std::string error;
+    TESSERA_CHECK(session.Connect(PlayersSchema(), "127.0.0.1", 7777, error));
+    std::vector<SessionEvent> events;
+    TESSERA_CHECK(world.Converge(session, events, 1));
+    const uint8_t east[] = {127, 0};
+    for (int i = 0; i < 40; ++i) {
+        session.SendInput(east);
+        Tick(world, clock, session, events);
+    }
+    TESSERA_CHECK(session.ConfirmedInputSequence() > 0 && session.ConfirmedInputSequence() <= 40);
+    const net::InputRoundTripStats stats = session.InputRoundTripReport();
+    TESSERA_CHECK(stats.samples >= 20);
+    TESSERA_CHECK(stats.mean_ms >= 10.0 && stats.mean_ms <= 60.0);
+    TESSERA_CHECK(stats.worst_ms >= stats.mean_ms);
+    TESSERA_CHECK(stats.last_ms >= 0.0);
+}
+
+TESSERA_TEST(session_silent_time_counts_from_the_input_that_waits) {
+    server::example::ExampleGame game(0, false, true);
+    World world(game);
+    FakeClock clock;
+    ClientSession session(world.Factory(), clock.Get());
+    std::string error;
+    TESSERA_CHECK(session.Connect(PlayersSchema(), "127.0.0.1", 7777, error));
+    std::vector<SessionEvent> events;
+    TESSERA_CHECK(world.Converge(session, events, 1));
+    TESSERA_CHECK(session.InputRoundTripReport().silent_ms == 0); // nothing waits
+    const uint8_t east[] = {127, 0};
+    TESSERA_CHECK(session.SendInput(east) == 1);
+    clock.now += 500; // the session is not polled: nothing can come back
+    TESSERA_CHECK(session.InputRoundTripReport().silent_ms == 500);
+    for (int i = 0; i < 30 && session.InputRoundTripReport().samples == 0; ++i) {
+        Tick(world, clock, session, events);
+    }
+    TESSERA_CHECK(session.InputRoundTripReport().samples == 1);
+    TESSERA_CHECK(session.InputRoundTripReport().silent_ms == 0); // it came, and nothing else waits
+}
+
+TESSERA_TEST(session_forgets_the_round_trip_when_the_connection_changes) {
+    server::example::ExampleGame game(0, false, true);
+    World world(game);
+    FakeClock clock;
+    ClientSession session(world.Factory(), clock.Get());
+    std::string error;
+    const uint8_t east[] = {127, 0};
+    std::vector<SessionEvent> events;
+    const auto play = [&] {
+        for (int i = 0; i < 20; ++i) {
+            session.SendInput(east);
+            Tick(world, clock, session, events);
+        }
+    };
+    TESSERA_CHECK(session.Connect(PlayersSchema(), "127.0.0.1", 7777, error));
+    TESSERA_CHECK(world.Converge(session, events, 1));
+    play();
+    TESSERA_CHECK(session.ConfirmedInputSequence() > 0 && session.InputRoundTripReport().samples > 0);
+    session.Disconnect();
+    TESSERA_CHECK(session.ConfirmedInputSequence() == 0 && session.InputRoundTripReport().samples == 0);
+
+    TESSERA_CHECK(session.Connect(PlayersSchema(), "127.0.0.1", 7777, error));
+    TESSERA_CHECK(world.Converge(session, events, 1));
+    TESSERA_CHECK(session.ConfirmedInputSequence() == 0 && session.InputRoundTripReport().samples == 0);
+    play();
+    TESSERA_CHECK(session.InputRoundTripReport().samples > 0);
+    // The server drops the connection: the numbers of it go with it.
+    world.network.Server().Disconnect(2); // the second connection of this server
+    TESSERA_CHECK(
+        world.StepUntil(session, events, [&] { return session.State() == SessionState::Disconnected; }));
+    TESSERA_CHECK(session.ConfirmedInputSequence() == 0);
+    TESSERA_CHECK(session.InputRoundTripReport().samples == 0);
+    TESSERA_CHECK(session.InputRoundTripReport().silent_ms == 0);
+}
+
+TESSERA_TEST(session_default_clock_measures) {
+    server::example::ExampleGame game(0, false, true);
+    World world(game);
+    ClientSession session(world.Factory()); // no clock given: the system one
+    std::string error;
+    TESSERA_CHECK(session.Connect(PlayersSchema(), "127.0.0.1", 7777, error));
+    std::vector<SessionEvent> events;
+    TESSERA_CHECK(world.Converge(session, events, 1));
+    const uint8_t east[] = {127, 0};
+    for (int i = 0; i < 30; ++i) {
+        session.SendInput(east);
+        world.Step(&session, &events);
+    }
+    const net::InputRoundTripStats stats = session.InputRoundTripReport();
+    TESSERA_CHECK(stats.samples > 0 && stats.mean_ms >= 0.0);
+}

@@ -6,6 +6,7 @@
 #include "tessera/ext/schema_description.hpp"
 #include "tessera/ext/value_conversion.hpp"
 #include "tessera/net/client_replica.hpp"
+#include "tessera/net/input_round_trip.hpp"
 #include "tessera/net/transport/transport.hpp"
 
 #include <cstdint>
@@ -71,9 +72,15 @@ struct InterpolationReport {
 using TransportFactory =
     std::function<std::unique_ptr<net::ITransport>(const std::string& host, uint16_t port)>;
 
+/// The time now in milliseconds, from a clock that only goes forward. Only the differences between two
+/// readings matter.
+using ClockMs = std::function<int64_t()>;
+
 class ClientSession {
 public:
-    explicit ClientSession(TransportFactory factory);
+    /// `clock` times the inputs (see `InputRoundTripReport`); without one the session reads the steady clock
+    /// of the system.
+    explicit ClientSession(TransportFactory factory, ClockMs clock = {});
     ~ClientSession();
     ClientSession(const ClientSession&) = delete;
     ClientSession& operator=(const ClientSession&) = delete;
@@ -106,6 +113,15 @@ public:
     /// nothing, when the session is not connected, when the input is larger than `net::kMaxInputBytes`, or if
     /// anything goes wrong. Never throws, and may be called from anywhere, a transport callback included.
     uint32_t SendInput(std::span<const uint8_t> bytes) noexcept;
+
+    /// The newest input the server has said it used (see `net::ClientReplica::ConfirmedInputSequence`); 0
+    /// when none, and when there is no connection.
+    uint32_t ConfirmedInputSequence() const noexcept;
+
+    /// How long the inputs sent on this connection took to be confirmed, over the newest 120 (see
+    /// `net::InputRoundTrip`); `silent_ms` is read against the clock of the session now. All zero or -1 when
+    /// there is no connection. The times are the ones of the clock the session was given.
+    net::InputRoundTripStats InputRoundTripReport() const;
 
     /// The id the server gave this client, or -1 while the session is not `Connected`.
     int64_t ConnectionId() const noexcept;
@@ -172,6 +188,8 @@ private:
     std::shared_ptr<const BuiltSchema> schema_;
     std::unique_ptr<net::ITransport> transport_;
     std::unique_ptr<net::ClientReplica> replica_;
+    ClockMs clock_;
+    net::InputRoundTrip round_trip_;
     std::vector<uint64_t> known_; // the entities with a state at the last poll, sorted
     SessionState previous_ = SessionState::Disconnected;
     uint64_t generation_ = 0;
