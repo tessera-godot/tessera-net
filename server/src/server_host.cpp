@@ -40,7 +40,7 @@ ServerHost::ServerHost(const ServerConfig& config, IGameLogic& logic, net::ITran
       loop_(net::TickConfig{static_cast<double>(config_.tick_rate_hz)}, jobs_),
       context_{config_.shard_id,         config_.tick_rate_hz, replication_, grid_, groups_, jobs_, log_,
                [this] { RequestStop(); }},
-      summary_(config_.summary_interval_s, log_) {
+      summary_(config_.summary_interval_s, log_, 1.0 / static_cast<double>(config_.tick_rate_hz)) {
     loop_.SetPhaseHandler(net::Phase::Simulate,
                           [this](net::PhaseContext& tick) { logic_.OnTick(tick.dt_seconds); });
     loop_.SetPhaseHandler(net::Phase::Network, [this](net::PhaseContext& tick) {
