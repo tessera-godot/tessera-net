@@ -50,16 +50,16 @@ could offer instead. Nothing here is a bug; these are the places where a game ha
 
 `snake_measure` plays the game with bots that read the world, over a simulated network with no loss, and says how long a tick
 takes and how much is sent. The numbers are bytes of message sent to each player per second, and how long `ServerHost::Step` takes, from
-900 ticks after 90 of warmup, on one Windows machine (MSVC, Release) that was also doing other work: the median of three runs. The bytes are the same
+900 ticks after 90 of warmup, on one Windows machine (MSVC, Release) that was also doing other work: the median of three or more runs. The bytes are the same
 on every run of one program; the times change by 10 percent or more. The snakes grow here (the rules as they are in `rules.hpp`), and every
 snake sees the same window.
 
 | Players, starting score | Command | Sent to each player | `Step`, 99th percentile | Heads, segments, food at the end |
 |---|---|---|---|---|
-| 32, 60 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=60` | 42.5 kbps | 2.0 ms | 31, 759, 4,023 |
-| 128, 60 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=60` | 94.8 kbps | 15.2 ms | 120, 2,961, 5,430 |
-| 128, 150 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=150` | 221.2 kbps | 31.0 ms | 110, 7,497, 7,991 |
-| 32, 1024 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=1024` | 235.1 kbps | 9.1 ms | 22, 2,816, 7,994 |
+| 32, 60 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=60` | 42.2 kbps | 1.5 ms | 31, 759, 4,023 |
+| 128, 60 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=60` | 94.1 kbps | 13.7 ms | 120, 2,961, 5,430 |
+| 128, 150 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=150` | 220.8 kbps | 29.0 ms | 110, 7,497, 7,991 |
+| 32, 1024 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=1024` | 234.7 kbps | 8.5 ms | 22, 2,816, 7,994 |
 
 These numbers are higher than the ones this table had before, and most of that is not the growth. The body that follows the path of the
 head (so that a snake that coils keeps moving) made every segment move and be sent: the same commands with the program of that time gave
