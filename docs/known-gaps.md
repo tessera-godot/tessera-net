@@ -45,28 +45,31 @@ could offer instead. Nothing here is a bug; these are the places where a game ha
 16. **The food of a dead snake says whose it was with a number.** There is no kind of property that refers to another entity or to a
     player, so the piece has an integer of 17 bits, the number of the snake plus one, and 0 means nobody. It is sent when the piece
     is made and again when the mark goes away.
+17. **The server says which input it used only inside a state buffer.** A client that measures the round trip of its inputs
+    (`get_input_round_trip()`) hears nothing if the buffer that said so is lost in a scene that stays still, because a buffer
+    with nothing new is not sent again, and the confirmations wait while the byte budget holds entities back. `silent_ms`
+    then grows without the connection being lost. The example counts such inputs in `lost` all the same (it is not a count
+    of lost packets). A message of its own for the confirmation would fix it, and costs bytes in every tick.
 
 ## What it costs
 
 `snake_measure` plays the game with bots that read the world, over a simulated network with no loss, and says how long a tick
 takes and how much is sent. The numbers are bytes of message sent to each player per second, and how long `ServerHost::Step` takes, from
-900 ticks after 90 of warmup, on one Windows machine (MSVC, Release) that was also doing other work: the median of three runs. The bytes are the same
+900 ticks after 90 of warmup, on one Windows machine (MSVC, Release) that was also doing other work: the median of three or more runs. The bytes are the same
 on every run of one program; the times change by 10 percent or more. The snakes grow here (the rules as they are in `rules.hpp`), and every
 snake sees the same window.
 
 | Players, starting score | Command | Sent to each player | `Step`, 99th percentile | Heads, segments, food at the end |
 |---|---|---|---|---|
-| 32, 60 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=60` | 42.5 kbps | 2.0 ms | 31, 759, 4,023 |
-| 128, 60 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=60` | 94.8 kbps | 15.2 ms | 120, 2,961, 5,430 |
-| 128, 150 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=150` | 221.2 kbps | 31.0 ms | 110, 7,497, 7,991 |
-| 32, 1024 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=1024` | 235.1 kbps | 9.1 ms | 22, 2,816, 7,994 |
+| 32, 60 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=60` | 42.2 kbps | 1.5 ms | 31, 759, 4,023 |
+| 128, 60 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=60` | 94.1 kbps | 13.7 ms | 120, 2,961, 5,430 |
+| 128, 150 | `snake_measure --players=128 --ticks=900 --warmup=90 --score=150` | 220.8 kbps | 29.0 ms | 110, 7,497, 7,991 |
+| 32, 1024 | `snake_measure --players=32 --ticks=900 --warmup=90 --score=1024` | 234.7 kbps | 8.5 ms | 22, 2,816, 7,994 |
 
 These numbers are higher than the ones this table had before, and most of that is not the growth. The body that follows the path of the
 head (so that a snake that coils keeps moving) made every segment move and be sent: the same commands with the program of that time gave
 29.2, 65.1 and 147.8 kbps for the first three rows, before the body followed the path, and 44.1, 91.2 and 217.9 kbps after it and before the snakes grew.
-The growth itself is between -4 and +3 percent of that (42.2, 94.1 and 220.8 kbps). The table above also has the `ack` property
-of the head, which the client uses to measure its ping: it added about 0.7 percent for the first two rows and 0.2 percent for the
-last two (42.2, 94.1, 220.8 and 234.7 kbps without it). The times in the table were measured before that, and not again.
+The growth itself is between -4 and +3 percent of that (42.2, 94.1 and 220.8 kbps).
 
 A tick is 33.3 ms at 30 ticks a second, so the third row leaves little room. In a world 80 m across with 128 players
 (`--half-size=40 --score=30`), crowded on purpose, the snakes grow so wide that almost all of them die, and the game would have to make the

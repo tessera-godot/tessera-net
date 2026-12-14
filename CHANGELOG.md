@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Changed
+- The schema of the snake example changed (its hash is new), so a client and a server have to be built from the same commit.
 - The README of the snake example now says that a game against the container on Coolify was played from outside, with two players on
   different networks. It was not measured in a way that can be repeated, and the server has no authentication and no encryption.
 - The snake client shows the bodies of the other snakes 4 ticks (about 133 ms) in the past instead of 2, so that a pause or jitter of
@@ -17,12 +18,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The snake client draws the body of your own snake along the path of its head, corrects the prediction of your head more softly,
   keeps the other heads going for up to 300 ms when no state arrives, and chooses their delay from how late the states come. The line of
   `--stats` and `F3` has a new group, `heads`. Only the client changed: the server and the schema are the same.
-- The head of a snake in `examples/snake` has a new property, `ack`: the server writes on it the number of the last input it
-  used for that player, and the client reads it back to measure the round trip of its inputs. The client shows the average and
-  the worst of the last 120 round trips, the counters of the smoothing and of the prediction, in the line of `--stats` and on `F3`.
-  The schema of the example changed, so a client and a server have to be built from the same version.
-- `snake_server` writes a `pace` line next to the `summary` line, with the ticks a second that really ran, the longest time between
-  two ticks, the longest time the game took in a tick, and how many ticks were late.
+- `ClientReplica::ConfirmedInputSequence()` gives the newest input the server says it used, from the number that every state
+  buffer already carried (no change to the protocol). `InputRoundTrip`, in the core, measures how long the inputs take to come
+  back confirmed: the average, the worst and the last of the newest 120, and `silent_ms`, how long the server has been quiet
+  about inputs that wait. It takes the time from the caller, in milliseconds.
+- `TesseraClient` has two new calls: `get_confirmed_input_sequence()` and `get_input_round_trip()` (a dictionary with `samples`,
+  `mean_ms`, `worst_ms`, `last_ms` and `silent_ms`), measured with the clock of Godot. The guide has a section about them.
+- The server writes a `pace` line right after each `summary` line, with the ticks a second that really ran, the longest time
+  between two ticks and how many ticks came late, in the same window and with the same `summary_interval`.
+- The snake client shows the average and the worst of the last 120 round trips of its inputs, the counters of the smoothing and
+  of the prediction, in the line of `--stats` and on `F3`. The ping comes from `get_input_round_trip()`, and `lost` counts the
+  inputs sent while the server had been silent about the inputs for 2 seconds or more.
 - `tessera_schema generate --check`, with the same arguments as `generate`: it says, for each output, whether the file is
   what the tool makes from the schema now (`up to date`), or is different or missing, and writes nothing (not a file, not
   a folder, not a temporary file). A file that is not up to date is reported with the command that makes it again, and

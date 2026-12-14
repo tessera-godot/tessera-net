@@ -196,6 +196,7 @@ client.State();                      // Connecting, Handshaking, Connected, Reje
 client.WordsOf(entity);              // the newest quantized state of a visible entity, or nullptr
 client.ForEachEntity([](EntityId, const uint32_t* words) { /* ... */ });
 client.SendInput(bytes);             // one input of the player: its sequence number, or 0 if nothing was sent
+client.ConfirmedInputSequence();     // the newest input the server says it used, or 0 (see Player input)
 client.SetInterpolation(config);       // show the other entities a little in the past, smoothed (see below)
 client.Disconnect();
 ```
@@ -254,6 +255,44 @@ const uint32_t sequence = client.SendInput(keys);
   and their range before using them. Without a handler the server still judges and counts them (`inputs_delivered`).
 - `ServerStats` has `inputs_delivered`, `inputs_repeated`, `inputs_old` and `inputs_dropped`. The reasons for these
   choices are in [record 0017](../adr/0017-player-input.md).
+
+**Which input the server used.** Every state buffer carries the sequence number of the newest input the server had
+used for that player when it wrote the buffer, so there is no extra message for it. `ClientReplica::ConfirmedInputSequence()`
+gives the newest of those numbers that a buffer the client applied has said. It is 0 before the first one and again after
+a new connection or a drop. It only moves forward: a buffer that arrives late, with an older number, does not take it
+back, and the numbers are compared as serial numbers, so it goes on correctly when they wrap around 2^32. It does not
+need prediction to be on.
+
+### Round trip of the inputs
+
+`InputRoundTrip` turns that into a measure of how long an input takes to be seen as used. It reads no clock: you give it
+the time of each event in whole milliseconds, from any clock that only goes forward, so the resolution is 1 ms.
+
+```cpp
+InputRoundTrip round_trip;
+const uint32_t sequence = client.SendInput(bytes);
+round_trip.Sent(sequence, now_ms);                                        // when the player acted
+client.Poll();
+round_trip.Confirmed(client.ConfirmedInputSequence(), now_ms);            // after each Poll
+const InputRoundTripStats stats = round_trip.Stats(now_ms);
+```
+
+- `Sent` ignores the sequence 0 and one it has already got. Up to 256 inputs wait for their confirmation; the oldest is
+  dropped when more do.
+- `Confirmed` returns true when the number is news, that is, newer than the last one confirmed. It then measures the
+  input of that number (if it still waits) and forgets the older ones that wait without a measure: the server used
+  them, but only the newest was seen. It returns false, and changes nothing, for 0 and for an old number.
+- `Stats` gives `samples`, `mean_ms`, `worst_ms` and `last_ms` over the newest 120 round trips, with -1.0 while there are
+  none, and `silent_ms`: 0 when no input waits for a confirmation, otherwise the time since the later of the last news
+  and the sending of the oldest input that waits. A player who sends nothing has no input that waits, so their `silent_ms` is 0. The silence counts from the
+  first input that was never confirmed even after more than 256 of them went out. It is not proof of a lost connection:
+  a state buffer is not sent when nothing changed for the player, so a confirmation lost in a scene that stays still is not
+  sent again, and confirmations wait while the byte budget holds entities back.
+- It measures the latency of an input until the state that reflects it, which is what a game cares about, and not the
+  time of a ping. It has a floor of one to two ticks of the server (33 to 66 ms at 30 ticks a second): the server uses an
+  input in its next tick and the confirmation comes in the buffer after it. Nothing here allocates.
+- `ClientSession` of the Godot extension does this for you, with the clock of Godot (see
+  [the guide](../guides/using-the-client-in-godot.md#know-how-the-network-is-doing)).
 
 ## Prediction and reconciliation
 
@@ -571,6 +610,16 @@ accepted; the owner of the transport closes it.
 `summary_interval` set, the host also writes a line every that many seconds with the tick, the number of players and
 the bytes sent and received per second. Those counts come from `ITransport::Stats()`: they are the bytes of the
 messages, not the bytes ENet puts on the wire (`Wire()` has those).
+
+Right after each summary line comes a line about how the ticks ran in the same window, for example
+`pace tps=29.97 worst_gap_ms=41.3 late=2`: the ticks per second, the longest time between the start of two ticks, and
+how many of those gaps were longer than one and a half ticks (`late`, a tick that came late). The instant of a
+tick is taken at the end of its network phase, so a pause of the whole process shows up in the gap, and a game that
+takes long to simulate does too, as a longer gap; the time of the simulation by itself is not in the line. A gap
+between the last tick of one window and the first of the next counts in the next window, so a stall at the turn of a
+window is not lost. `pace` has no setting of its own: it goes with `summary_interval`, and there is none when that is 0.
+When a game looks like it has a bad connection, `late` above 0 while the ping goes up means the server paused, not the
+network.
 
 **The settings.** `ResolveConfig` reads them from a file of `key=value` lines (`--config=<path>`; `#` starts a comment)
 and from `--key=value` arguments, which win over the file. A key that is unknown or given twice in one source, a value

@@ -86,13 +86,14 @@ shape of it:
 
     stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, reconciliations 3600, snaps 0 | heads delay target 3 ticks, shown 3.4 ticks, extrapolating 0.0, stalls 1, rewinds 0
 
-- **ping** is how long it takes from sending an input to reading, on your own head, that the server has used it. The server
-  writes the number of the last input it used on the head of each player, in the property `ack` (see `schema.json` and
-  `Game::AckOf`), and the client reads it back. So it is the time on the network both ways plus the time the server takes to get to the input: one
-  tick or two (33 to 66 ms at 30 ticks a second). It is never close to zero, even with the server on the same machine. `avg` and
-  `worst` are over the last 120 round trips (about four seconds), and `lost` counts the inputs sent during a stretch of two seconds or more with no ack at all (it is not a count of lost packets). There
-  is no ping until there is a head to read it from. Because the schema has this property, the client and the server have to be built
-  from the same version of the example: a server that was built before it refuses a client that was built after it, and the other way round.
+- **ping** is how long it takes from sending an input to the state that shows the server has used it. The client of the framework
+  measures it (`get_input_round_trip()`, see [the guide](../../docs/guides/using-the-client-in-godot.md#know-how-the-network-is-doing)),
+  and the game only shows the numbers; there is nothing for it in the schema. It is the time on the network both ways plus the time the server takes to get
+  to the input: one tick or two (33 to 66 ms at 30 ticks a second). It is never close to zero, even with the server on the same machine. `avg` and
+  `worst` are over the last 120 round trips (about four seconds). `lost` counts the inputs that were sent while the server had been silent about the
+  inputs for two seconds or more, counted once for each input sent, so it grows by about 30 for every second of a longer silence (it is not a count of
+  lost packets). There is no ping until an input has come back. The schema of the example changed when this moved to the framework, so the client and
+  the server have to be built from the same commit: a server built before it refuses a client built after it, and the other way round.
 - **smoothing** is about the bodies of the other snakes (and food and the rest), which are drawn a few ticks in the past and blended
   between two states of the server, 4 ticks (about 133 ms) behind the newest one. `lag` is how many ticks behind the newest state they
   are. `stalls` counts the times the client had to wait for a state that had not arrived, `gap_holds` the times two states were too far
@@ -106,15 +107,16 @@ shape of it:
   meters, `reconciliations` how many times the client compared its guess with a state of the server, and `snaps` the corrections that
   were too large to blend.
 
-The server writes a line of its own next to the summary, with the same `--summary_interval` (`SNAKE_SUMMARY_INTERVAL` in the
+The server of the framework writes a line next to each summary line, with the same `--summary_interval` (`SNAKE_SUMMARY_INTERVAL` in the
 image), and no line at all when that is 0. The numbers here only show the shape too:
 
-    pace tps=29.97 worst_gap_ms=41.3 worst_sim_ms=1.2 late=2
+    pace tps=29.97 worst_gap_ms=41.3 late=2
 
-`tps` is how many ticks a second the game really ran in that interval, `worst_gap_ms` the longest time between the starts of two ticks,
-`worst_sim_ms` the longest time the game itself took in a tick, and `late` how many ticks started more than one and a half periods
-(50 ms) after the one before. A server that keeps up says about 30, about 33, a few tenths of a millisecond (with a few players) and 0. The time that the
-network phase of a tick takes is not in `worst_sim_ms`; a long network phase shows only as a longer `worst_gap_ms`.
+`tps` is how many ticks a second the server really ran in that interval, `worst_gap_ms` the longest time between the starts of two ticks,
+and `late` how many ticks started more than one and a half periods (50 ms) after the one before. A server that keeps up says about 30,
+about 33 and 0. The instant of a tick is taken at the end of its network phase, so a pause of the whole process shows up in the gap, and so
+does a tick of the game that takes long to simulate. The time the game spends simulating by itself is not in the line. When `late` is above 0 at the
+same time as the ping goes up, the server paused; with a normal `pace` and a high ping, it is the network.
 
 ## How the client hides a bad network
 

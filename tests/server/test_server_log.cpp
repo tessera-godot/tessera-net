@@ -277,3 +277,228 @@ TESSERA_TEST(host_writes_a_summary_when_enabled) {
     TESSERA_CHECK(lines.Has("summary tick="));
     TESSERA_CHECK(lines.Has("players=0"));
 }
+
+namespace {
+
+// The ticks of the pace tests: the instants, in microseconds from the start, at which the network phase of a
+// tick began. A tick of 1/32 s is 31250 microseconds, and one and a half of them is 46875.
+constexpr double kPeriod = 1.0 / 32.0;
+
+void Feed(SummaryReporter& reporter, const std::vector<int64_t>& micros) {
+    static const Clock::time_point start = Clock::now();
+    uint64_t tick = 0;
+    for (const int64_t at : micros) {
+        reporter.OnTick(start + std::chrono::microseconds(at), ++tick, 1, Stats(0, 0));
+    }
+}
+
+// `count` instants one `step` apart, from `first`.
+void Regular(std::vector<int64_t>& micros, int64_t first, int64_t step, int count) {
+    for (int i = 0; i < count; ++i) {
+        micros.push_back(first + step * i);
+    }
+}
+
+bool EndsWith(const std::string& line, const std::string& end) {
+    return line.size() >= end.size() && line.compare(line.size() - end.size(), end.size(), end) == 0;
+}
+
+// The pace lines that were written, without the time stamp and the level.
+std::vector<std::string> PaceLines(const Lines& lines) {
+    std::vector<std::string> found;
+    for (const std::string& line : lines.lines) {
+        const size_t at = line.find("pace tps=");
+        if (at != std::string::npos) {
+            found.push_back(line.substr(at));
+        }
+    }
+    return found;
+}
+
+} // namespace
+
+TESSERA_TEST(pace_text_format) {
+    TESSERA_CHECK(FormatPace(30.0, 33.3, 0) == "pace tps=30.00 worst_gap_ms=33.3 late=0");
+    TESSERA_CHECK(FormatPace(29.97, 41.3, 2) == "pace tps=29.97 worst_gap_ms=41.3 late=2");
+}
+
+TESSERA_TEST(pace_line_follows_the_summary_line) {
+    Lines lines;
+    Logger log(LogLevel::Debug, lines.Sink());
+    SummaryReporter reporter(1, log, kPeriod);
+    std::vector<int64_t> micros;
+    Regular(micros, 0, 31250, 33); // 32 gaps in exactly one second
+    Feed(reporter, micros);
+    TESSERA_CHECK(lines.lines.size() == 2);
+    if (lines.lines.size() == 2) {
+        TESSERA_CHECK(lines.lines[0].find("summary tick=") != std::string::npos);
+        TESSERA_CHECK(EndsWith(lines.lines[1], "pace tps=32.00 worst_gap_ms=31.2 late=0"));
+    }
+}
+
+TESSERA_TEST(a_slow_gap_is_not_late_until_past_one_and_a_half_periods) {
+    {
+        Lines lines;
+        Logger log(LogLevel::Debug, lines.Sink());
+        SummaryReporter reporter(1, log, kPeriod);
+        std::vector<int64_t> micros;
+        Regular(micros, 0, 46000, 23); // 22 gaps of 1.47 periods: 1.012 s
+        Feed(reporter, micros);
+        const std::vector<std::string> pace = PaceLines(lines);
+        TESSERA_CHECK(pace.size() == 1);
+        if (pace.size() == 1) {
+            TESSERA_CHECK(pace[0] == "pace tps=21.74 worst_gap_ms=46.0 late=0");
+        }
+    }
+    {
+        Lines lines;
+        Logger log(LogLevel::Debug, lines.Sink());
+        SummaryReporter reporter(1, log, kPeriod);
+        std::vector<int64_t> micros;
+        Regular(micros, 0, 47000, 23); // 22 gaps a little past 1.5 periods: 1.034 s
+        Feed(reporter, micros);
+        const std::vector<std::string> pace = PaceLines(lines);
+        TESSERA_CHECK(pace.size() == 1);
+        if (pace.size() == 1) {
+            TESSERA_CHECK(pace[0] == "pace tps=21.28 worst_gap_ms=47.0 late=22");
+        }
+    }
+}
+
+TESSERA_TEST(a_gap_of_exactly_one_and_a_half_periods_is_not_late) {
+    // 1.5 periods of 1/32 s is 46875 microseconds, which both sides of the comparison hold exactly.
+    for (const int64_t step : {int64_t{46875}, int64_t{46876}}) {
+        Lines lines;
+        Logger log(LogLevel::Debug, lines.Sink());
+        SummaryReporter reporter(1, log, kPeriod);
+        std::vector<int64_t> micros;
+        Regular(micros, 0, step, 23);
+        Feed(reporter, micros);
+        const std::vector<std::string> pace = PaceLines(lines);
+        TESSERA_CHECK(pace.size() == 1);
+        if (pace.size() == 1) {
+            TESSERA_CHECK(EndsWith(pace[0], step == 46875 ? " late=0" : " late=22"));
+        }
+    }
+}
+
+TESSERA_TEST(a_stall_is_the_worst_gap) {
+    Lines lines;
+    Logger log(LogLevel::Debug, lines.Sink());
+    SummaryReporter reporter(1, log, kPeriod);
+    std::vector<int64_t> micros;
+    Regular(micros, 0, 31250, 16);      // up to 468750
+    Regular(micros, 548750, 31250, 16); // 80 ms after the last one, then regular up to 1017500
+    Feed(reporter, micros);
+    const std::vector<std::string> pace = PaceLines(lines);
+    TESSERA_CHECK(pace.size() == 1);
+    if (pace.size() == 1) {
+        TESSERA_CHECK(pace[0] == "pace tps=30.47 worst_gap_ms=80.0 late=1"); // 31 gaps in 1.0175 s
+    }
+}
+
+TESSERA_TEST(a_stall_at_the_turn_of_the_window_counts_in_the_next_one) {
+    Lines lines;
+    Logger log(LogLevel::Debug, lines.Sink());
+    SummaryReporter reporter(1, log, kPeriod);
+    std::vector<int64_t> micros;
+    Regular(micros, 0, 31250, 33);       // the line of the first window comes with the last of these
+    Regular(micros, 1120000, 31250, 30); // 120 ms after it, then regular up to 2026250
+    Feed(reporter, micros);
+    const std::vector<std::string> pace = PaceLines(lines);
+    TESSERA_CHECK(pace.size() == 2);
+    if (pace.size() == 2) {
+        TESSERA_CHECK(pace[0] == "pace tps=32.00 worst_gap_ms=31.2 late=0");
+        TESSERA_CHECK(pace[1] == "pace tps=29.23 worst_gap_ms=120.0 late=1"); // 30 gaps in 1.02625 s
+    }
+}
+
+TESSERA_TEST(the_worst_gap_does_not_carry_over) {
+    Lines lines;
+    Logger log(LogLevel::Debug, lines.Sink());
+    SummaryReporter reporter(1, log, kPeriod);
+    std::vector<int64_t> micros;
+    Regular(micros, 0, 31250, 16);
+    Regular(micros, 548750, 31250, 16);          // the window with the stall ends at 1017500
+    Regular(micros, 1017500 + 31250, 31250, 32); // a regular window of 32 gaps follows
+    Feed(reporter, micros);
+    const std::vector<std::string> pace = PaceLines(lines);
+    TESSERA_CHECK(pace.size() == 2);
+    if (pace.size() == 2) {
+        TESSERA_CHECK(pace[0] == "pace tps=30.47 worst_gap_ms=80.0 late=1");
+        TESSERA_CHECK(pace[1] == "pace tps=32.00 worst_gap_ms=31.2 late=0");
+    }
+}
+
+TESSERA_TEST(pace_is_silent_when_the_interval_is_0) {
+    Lines lines;
+    Logger log(LogLevel::Debug, lines.Sink());
+    SummaryReporter reporter(0, log, kPeriod);
+    std::vector<int64_t> micros;
+    Regular(micros, 0, 31250, 10);
+    Regular(micros, 600000, 31250, 40); // with a stall
+    Feed(reporter, micros);
+    TESSERA_CHECK(lines.lines.empty());
+}
+
+TESSERA_TEST(no_period_no_pace_line) {
+    Lines lines;
+    Logger log(LogLevel::Debug, lines.Sink());
+    SummaryReporter reporter(1, log); // two arguments, as it was
+    std::vector<int64_t> micros;
+    Regular(micros, 0, 31250, 33);
+    Feed(reporter, micros);
+    TESSERA_CHECK(lines.lines.size() == 1);
+    TESSERA_CHECK(PaceLines(lines).empty());
+}
+
+TESSERA_TEST(a_long_stall_gives_one_pace_line) {
+    Lines lines;
+    Logger log(LogLevel::Debug, lines.Sink());
+    SummaryReporter reporter(1, log, kPeriod);
+    Feed(reporter, {0, 10000000}); // ten seconds in one gap
+    TESSERA_CHECK(lines.lines.size() == 2);
+    const std::vector<std::string> pace = PaceLines(lines);
+    TESSERA_CHECK(pace.size() == 1);
+    if (pace.size() == 1) {
+        TESSERA_CHECK(pace[0] == "pace tps=0.10 worst_gap_ms=10000.0 late=1");
+    }
+}
+
+TESSERA_TEST(host_writes_a_pace_line_when_enabled) {
+    Lines lines;
+    Logger log(LogLevel::Info, lines.Sink());
+    EmptyGame game;
+    SimulatedNetwork network(NetworkConditions{});
+    tessera::server::ServerConfig config;
+    config.max_players = 8;
+    config.tick_rate_hz = 50;
+    config.summary_interval_s = 1;
+    ServerHost host(config, game, network.Server(), log);
+    std::thread runner([&host] { host.Run(); });
+    const auto start = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - start < seconds(5)) {
+        {
+            std::lock_guard<std::mutex> lock(lines.mutex);
+            if (lines.Has("pace tps=")) {
+                break;
+            }
+        }
+        std::this_thread::sleep_for(milliseconds(20));
+    }
+    host.RequestStop();
+    runner.join();
+    TESSERA_CHECK(lines.Has("pace tps="));
+    TESSERA_CHECK(lines.Has("late="));
+    // The numbers of the first pace line are those of a host that keeps its rate: loose bounds, because the
+    // test runs on machines of every speed.
+    const std::vector<std::string> pace = PaceLines(lines);
+    TESSERA_CHECK(!pace.empty());
+    if (!pace.empty()) {
+        const std::string& line = pace[0];
+        const double tps = std::stod(line.substr(line.find("tps=") + 4));
+        const unsigned long late = std::stoul(line.substr(line.find("late=") + 5));
+        TESSERA_CHECK(tps > 25.0 && tps < 75.0);
+        TESSERA_CHECK(late <= 5);
+    }
+}

@@ -264,6 +264,14 @@ void ClientReplica::ResetVisible() {
     compact_of_.clear();
     predictor_.Reset();
     interpolator_.Reset(0);
+    confirmed_input_sequence_ = 0;
+}
+
+void ClientReplica::NoteConfirmed(uint32_t sequence) noexcept {
+    if (sequence != 0 &&
+        (confirmed_input_sequence_ == 0 || static_cast<int32_t>(sequence - confirmed_input_sequence_) > 0)) {
+        confirmed_input_sequence_ = sequence;
+    }
 }
 
 void ClientReplica::HandleMessage(const TransportEvent& event) {
@@ -335,6 +343,7 @@ void ClientReplica::HandleServerHello(const ServerHello& hello) {
         return;
     }
     connection_id_ = hello.connection_id;
+    confirmed_input_sequence_ = 0;
     tick_rate_ = hello.tick_rate;
     predictor_.Reset();
     interpolator_.Reset(hello.max_visible);
@@ -491,6 +500,7 @@ void ClientReplica::ApplyBuffer(uint64_t tick, uint32_t last_input_sequence,
         ++stats_.buffers_applied;
         MarkApplied(tick);
         apply_happened_ = true;
+        NoteConfirmed(last_input_sequence);
         // The clock of the interpolation sees the tick before the prediction replays anything, so that
         // whatever the movement rule reads of it is the same as outside the rule.
         interpolator_.OnBuffer(tick);

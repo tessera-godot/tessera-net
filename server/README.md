@@ -75,7 +75,7 @@ range stop the server before it starts.
 | `threads` | Threads for parallel work, the main one included | 1 to 256 | 1 |
 | `shard_id` | Number written into every entity id | 0 to 4,095 | 0 |
 | `log_level` | `debug`, `info`, `warn` or `error` | | `info` |
-| `summary_interval` | Seconds between summary lines (tick, players, message bytes per second, as `ITransport::Stats()` counts them, not ENet wire bytes); 0 turns them off | 0 to 3,600 | 0 |
+| `summary_interval` | Seconds between summary lines (tick, players, message bytes per second, as `ITransport::Stats()` counts them, not ENet wire bytes); 0 turns them off. A `pace` line follows each summary: ticks per second, the longest gap between ticks and how many ticks came late | 0 to 3,600 | 0 |
 
 ## Writing your own server
 

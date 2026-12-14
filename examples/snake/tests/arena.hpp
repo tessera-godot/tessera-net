@@ -199,15 +199,6 @@ public:
                    : tessera::net::IntegerValue(type->properties[3], words + type->properties[3].word_offset);
     }
 
-    /// The input the server says it last used, as `client` reads it on a head (-1 when it does not have it).
-    int64_t AckOf(const tessera::net::ClientReplica& client, tessera::net::EntityId id) const {
-        const tessera::net::TypeSchema* type = schema->Find(schema::kHeadType);
-        const uint32_t* words = client.WordsOf(id);
-        return words == nullptr
-                   ? -1
-                   : tessera::net::IntegerValue(type->properties[4], words + type->properties[4].word_offset);
-    }
-
     /// Connects `client` and waits until it sees its own head, then a few ticks more. Returns that head.
     tessera::net::EntityId Join(tessera::net::ClientReplica& client) {
         for (int i = 0; i < 60; ++i) {

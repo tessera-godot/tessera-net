@@ -55,9 +55,15 @@ TESSERA_TEST(schema_matches_the_rules_limits) {
 }
 
 TESSERA_TEST(schema_hash_is_the_one_written_down) {
-    static_assert(schema::kSchemaHash == 0xa6cde6b1efe2e65cull);
+    static_assert(schema::kSchemaHash == 0x5142b36e47b0d438ull);
     Game game;
     TESSERA_CHECK(game.DescribeWorld().schema->Hash() == schema::kSchemaHash);
+}
+
+TESSERA_TEST(the_head_has_no_property_for_the_ack) {
+    Game game;
+    const tessera::net::TypeSchema* head = game.DescribeWorld().schema->Find(schema::kHeadType);
+    TESSERA_CHECK(head != nullptr && head->properties.size() == 4);
 }
 
 TESSERA_TEST(describe_world_sets_the_relevancy_the_grid_and_the_budget) {

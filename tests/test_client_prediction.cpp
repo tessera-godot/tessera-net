@@ -506,3 +506,106 @@ TESSERA_TEST(a_rule_that_disconnects_or_changes_the_prediction_is_refused_and_it
     s.h.client.ClearPrediction();
     TESSERA_CHECK(s.h.client.Prediction() == PredictionStatus::Off);
 }
+
+TESSERA_TEST(the_confirmed_input_is_0_before_any_buffer_and_after_a_buffer_that_confirms_none) {
+    Scene s;
+    TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 0);
+    s.ShowEntity(5.0); // a buffer with the sequence 0
+    TESSERA_CHECK(s.h.client.Stats().buffers_applied == 1);
+    TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 0);
+}
+
+TESSERA_TEST(the_confirmed_input_does_not_depend_on_the_prediction) {
+    Scene s;
+    s.ShowEntity(5.0);
+    s.Server(6.0, 5);
+    TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 5);
+}
+
+TESSERA_TEST(the_confirmed_input_only_moves_forward) {
+    Scene s;
+    s.ShowEntity(5.0);
+    s.source.MoveX(s.entity, 6.0f);
+    const std::vector<uint8_t> at_nine = s.source.Write(9);
+    s.source.MoveX(s.entity, 7.0f);
+    const std::vector<uint8_t> at_ten = s.source.Write(10);
+    s.source.MoveX(s.entity, 8.0f);
+    const std::vector<uint8_t> at_eleven = s.source.Write(11);
+    s.h.SendStateBuffer(10, s.batches, at_ten, 5);
+    s.h.Step();
+    TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 5);
+    s.h.SendStateBuffer(9, s.batches, at_nine, 4); // arrives late: applied as history
+    s.h.Step();
+    TESSERA_CHECK(s.h.client.Stats().buffers_applied == 3);
+    TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 5);
+    s.h.SendStateBuffer(11, s.batches, at_eleven, 7);
+    s.h.Step();
+    TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 7);
+}
+
+TESSERA_TEST(the_confirmed_input_goes_round_with_the_sequence_numbers) {
+    Scene s;
+    s.ShowEntity(5.0);
+    s.source.MoveX(s.entity, 6.0f);
+    const std::vector<uint8_t> at_ten = s.source.Write(10);
+    s.source.MoveX(s.entity, 7.0f);
+    const std::vector<uint8_t> at_eleven = s.source.Write(11);
+    s.source.MoveX(s.entity, 8.0f);
+    const std::vector<uint8_t> at_twelve = s.source.Write(12);
+    s.h.SendStateBuffer(10, s.batches, at_ten, 0xFFFFFFFFu);
+    s.h.Step();
+    TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 0xFFFFFFFFu);
+    s.h.SendStateBuffer(11, s.batches, at_eleven, 1); // after 0xFFFFFFFF comes 1
+    s.h.Step();
+    TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 1);
+    s.h.SendStateBuffer(12, s.batches, at_twelve, 0xFFFFFFFFu); // an old one, late
+    s.h.Step();
+    TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 1);
+}
+
+TESSERA_TEST(a_held_buffer_confirms_an_input_only_when_it_is_applied) {
+    Scene s;
+    s.ShowEntity(5.0);
+    s.Server(6.0, 2);
+    TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 2);
+    // The next buffer cites a second batch that has not arrived: it waits.
+    s.source.MoveX(s.entity, 8.0f);
+    s.h.SendStateBuffer(s.tick + 1, s.batches + 1, s.source.Write(s.tick + 1), 3);
+    s.h.Step();
+    TESSERA_CHECK(s.h.client.Stats().buffers_held == 1);
+    TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 2);
+    s.h.SendBatch(s.batches + 1, s.tick + 1, {});
+    s.h.Step();
+    TESSERA_CHECK(s.h.client.Stats().buffers_applied == 3);
+    TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 3);
+}
+
+TESSERA_TEST(a_buffer_without_the_entity_still_confirms_the_input) {
+    Scene s;
+    s.ShowEntity(5.0);
+    s.h.SendStateBuffer(s.tick + 1, s.batches, std::vector<uint8_t>{0}, 2);
+    s.h.Step();
+    TESSERA_CHECK(s.h.client.Stats().buffers_applied == 2);
+    TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 2);
+}
+
+TESSERA_TEST(the_confirmed_input_goes_back_to_0_when_the_client_leaves_or_is_dropped) {
+    {
+        Scene s;
+        s.ShowEntity(5.0);
+        s.Server(6.0, 4);
+        TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 4);
+        s.h.client.Disconnect();
+        TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 0);
+    }
+    {
+        Scene s;
+        s.ShowEntity(5.0);
+        s.Server(6.0, 4);
+        s.h.network.Server().Disconnect(s.h.connection);
+        s.h.Step();
+        s.h.Step();
+        TESSERA_CHECK(s.h.client.State() == ClientState::Disconnected);
+        TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 0);
+    }
+}

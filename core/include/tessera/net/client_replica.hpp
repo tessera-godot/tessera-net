@@ -83,6 +83,14 @@ public:
     /// `Stats().inputs_refused`, when the input is too large. Safe to call in any state.
     uint32_t SendInput(std::span<const uint8_t> bytes);
 
+    /// The newest input the server has said it used: the sequence number that came in a state buffer that
+    /// was applied, as `SendInput` returned it. 0 before any, and again after a new connection or a drop. It
+    /// only moves forward (sequence numbers go round after 0xFFFFFFFF), so a buffer that arrives late does
+    /// not take it back. There is no message for this: every state buffer already carries the number.
+    uint32_t ConfirmedInputSequence() const noexcept {
+        return confirmed_input_sequence_;
+    }
+
     /// The tick rate the server announced (0 before the client is connected).
     uint32_t TickRate() const noexcept {
         return tick_rate_;
@@ -198,6 +206,7 @@ private:
     void Malformed(Channel channel);
     void Fail();
     void ResetVisible();
+    void NoteConfirmed(uint32_t sequence) noexcept;
 
     ITransport& transport_;
     const ReplicationSchema& schema_;
@@ -227,6 +236,7 @@ private:
     std::array<InputEntry, kMaxInputsPerMessage> recent_inputs_{}; // the newest inputs, the oldest first
     uint32_t recent_input_count_ = 0;
     uint32_t next_input_sequence_ = 1;
+    uint32_t confirmed_input_sequence_ = 0;
     ClientStats stats_;
     std::vector<TransportEvent> events_; // scratch
 };

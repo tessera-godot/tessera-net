@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "tessera/server/log.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <utility>
@@ -23,6 +24,9 @@ void DateOfDay(int64_t days, int& year, unsigned& month, unsigned& day) {
     month = shifted_month < 10 ? shifted_month + 3 : shifted_month - 9;
     year = static_cast<int>(year_of_era) + static_cast<int>(era) * 400 + (month <= 2 ? 1 : 0);
 }
+
+// A tick that starts this many periods after the one before it is late.
+constexpr double kLatePeriods = 1.5;
 
 const char* PaddedName(LogLevel level) noexcept {
     switch (level) {
@@ -114,14 +118,22 @@ std::string FormatSummary(uint64_t tick, size_t players, uint64_t sent_bytes_per
            " B/s";
 }
 
-SummaryReporter::SummaryReporter(uint32_t interval_seconds, Logger& log)
-    : interval_(interval_seconds), log_(log) {}
+std::string FormatPace(double ticks_per_second, double worst_gap_ms, uint32_t late) {
+    char text[128]; // room for the widest numbers, so that the compiler can see nothing is cut
+    std::snprintf(text, sizeof(text), "pace tps=%.2f worst_gap_ms=%.1f late=%u", ticks_per_second,
+                  worst_gap_ms, late);
+    return text;
+}
+
+SummaryReporter::SummaryReporter(uint32_t interval_seconds, Logger& log, double tick_period_seconds)
+    : interval_(interval_seconds), log_(log), tick_period_seconds_(tick_period_seconds) {}
 
 void SummaryReporter::OnTick(Clock::time_point now, uint64_t tick, size_t players,
                              const net::TransportStats& stats) {
     if (interval_.count() == 0) {
         return;
     }
+    NotePace(now);
     if (!started_) {
         started_ = true;
         since_ = now;
@@ -140,9 +152,46 @@ void SummaryReporter::OnTick(Clock::time_point now, uint64_t tick, size_t player
     };
     log_.Info(FormatSummary(tick, players, per_second(stats.bytes_sent, sent_before_),
                             per_second(stats.bytes_received, received_before_)));
+    WritePace(now);
     since_ = now;
     sent_before_ = stats.bytes_sent;
     received_before_ = stats.bytes_received;
+}
+
+// The start of a tick: the time since the start of the one before is a gap. Kept apart from the summary, so
+// that it counts every tick, whatever the interval of the summary does with it.
+void SummaryReporter::NotePace(Clock::time_point now) {
+    if (tick_period_seconds_ <= 0.0) {
+        return;
+    }
+    if (!pace_started_) {
+        pace_started_ = true;
+        pace_origin_ = now;
+        pace_last_start_ = now;
+        return;
+    }
+    const double gap = std::chrono::duration<double>(now - pace_last_start_).count();
+    ++pace_gaps_;
+    pace_worst_gap_seconds_ = std::max(pace_worst_gap_seconds_, gap);
+    if (gap > kLatePeriods * tick_period_seconds_) {
+        ++pace_late_;
+    }
+    pace_last_start_ = now;
+}
+
+// The pace line for the window that ends with the tick that started at `now`, and a new window: it starts at
+// this tick, so the gap to the next one counts in it.
+void SummaryReporter::WritePace(Clock::time_point now) {
+    if (tick_period_seconds_ <= 0.0) {
+        return;
+    }
+    const double span = std::chrono::duration<double>(now - pace_origin_).count();
+    const double ticks_per_second = span > 0.0 ? static_cast<double>(pace_gaps_) / span : 0.0;
+    log_.Info(FormatPace(ticks_per_second, pace_worst_gap_seconds_ * 1000.0, pace_late_));
+    pace_origin_ = now;
+    pace_gaps_ = 0;
+    pace_worst_gap_seconds_ = 0.0;
+    pace_late_ = 0;
 }
 
 } // namespace tessera::server

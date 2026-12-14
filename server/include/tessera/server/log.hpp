@@ -72,26 +72,47 @@ private:
 std::string FormatSummary(uint64_t tick, size_t players, uint64_t sent_bytes_per_s,
                           uint64_t received_bytes_per_s);
 
+/// `pace tps=<n> worst_gap_ms=<n> late=<n>`
+std::string FormatPace(double ticks_per_second, double worst_gap_ms, uint32_t late);
+
 /// Writes a summary line at most once per interval. Call `OnTick` every tick; the bytes per second are the
 /// difference of the transport's counters over the time that really went by.
+///
+/// Given the time a tick should take, it also says how the ticks really ran: right after each summary line it
+/// writes a pace line for the same window, with the ticks per second, the longest time between the start of
+/// two ticks and how many of those gaps were longer than one and a half ticks (a tick that came late). The
+/// instant of a tick is taken at the end of its network phase, so a pause of the whole process shows up in
+/// the gap, and so does a game that takes long to simulate; the time of the simulation by itself is not in
+/// the line.
 class SummaryReporter {
 public:
     using Clock = std::chrono::steady_clock;
 
-    /// An interval of 0 seconds never writes anything.
-    SummaryReporter(uint32_t interval_seconds, Logger& log);
+    /// An interval of 0 seconds never writes anything. A `tick_period_seconds` of 0 writes no pace line.
+    SummaryReporter(uint32_t interval_seconds, Logger& log, double tick_period_seconds = 0.0);
 
     /// The first call only marks where the counting starts. After a long pause one line is written, not one
-    /// for each interval that was missed.
+    /// for each interval that was missed. The gap between the last tick of a window and the first of the next
+    /// counts in the next window, so that a stall at the turn of a window is not lost.
     void OnTick(Clock::time_point now, uint64_t tick, size_t players, const net::TransportStats& stats);
 
 private:
+    void NotePace(Clock::time_point now);
+    void WritePace(Clock::time_point now);
+
     std::chrono::seconds interval_;
     Logger& log_;
     bool started_ = false;
     Clock::time_point since_{};
     uint64_t sent_before_ = 0;
     uint64_t received_before_ = 0;
+    double tick_period_seconds_;
+    bool pace_started_ = false;
+    Clock::time_point pace_last_start_{};
+    Clock::time_point pace_origin_{}; // where the first gap of the window starts
+    uint32_t pace_gaps_ = 0;
+    double pace_worst_gap_seconds_ = 0.0;
+    uint32_t pace_late_ = 0;
 };
 
 } // namespace tessera::server

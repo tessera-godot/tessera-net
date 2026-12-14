@@ -22,6 +22,7 @@ add_library(tessera_net_core STATIC
     src/transport/simulated_network.cpp
     src/protocol.cpp
     src/client_replica.cpp
+    src/input_round_trip.cpp
     src/predictor.cpp
     src/interpolator.cpp
     src/replication_server.cpp)

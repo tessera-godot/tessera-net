@@ -76,6 +76,7 @@ func run_all() -> void:
 	await check_two_connections_are_independent()
 	await check_out_of_range_and_short_input_is_cut_and_ignored()
 	await check_leaving_removes_the_player_entity()
+	await check_input_round_trip_is_measured()
 	await check_generated_type_constants_match_the_ids_of_the_server()
 	check_prediction_api_outside_a_connection()
 	await check_predicted_value_moves_before_the_server_answers()
@@ -888,6 +889,51 @@ func check_leaving_removes_the_player_entity() -> void:
 	expect(name, told, "B was not told that A's player is gone")
 	expect(name, find_entity_of(b, a_id) == -1, "B still has A's player")
 	b.disconnect_from_server()
+	finish(name, before)
+
+
+# The confirmed input and the round trip of the inputs: nothing before any input, numbers while inputs go, the silence
+# of an input that waits (the clock is the one of Godot), and nothing again after leaving.
+func check_input_round_trip_is_measured() -> void:
+	var name := "input_round_trip_is_measured"
+	var before := failures
+	var client: TesseraClient = await join_as_player()
+	if client == null:
+		fail(name, "could not join the player server")
+		return
+	if not expect(name, client.has_method("get_input_round_trip") and client.has_method("get_confirmed_input_sequence"), "the client has no get_input_round_trip or get_confirmed_input_sequence"):
+		client.disconnect_from_server()
+		return
+	var empty: Dictionary = client.get_input_round_trip()
+	expect(name, client.get_confirmed_input_sequence() == 0, "confirmed %d before any input" % client.get_confirmed_input_sequence())
+	expect(name, typeof(client.get_confirmed_input_sequence()) == TYPE_INT, "the sequence is not an int")
+	expect(name, empty.get("samples", -1) == 0 and empty.get("mean_ms", 0.0) == -1.0 and empty.get("silent_ms", -1) == 0, "before any input: " + str(empty))
+	expect(name, typeof(empty.get("samples")) == TYPE_INT and typeof(empty.get("silent_ms")) == TYPE_INT, "samples and silent_ms are not ints")
+	for key in ["mean_ms", "worst_ms", "last_ms"]:
+		expect(name, typeof(empty.get(key)) == TYPE_FLOAT, key + " is not a float")
+	var last := 0
+	var deadline := Time.get_ticks_msec() + 1500
+	while Time.get_ticks_msec() < deadline:
+		last = client.send_input(PackedByteArray([127, 0]))
+		client.poll()
+		OS.delay_msec(8)
+		await process_frame
+	var measured: Dictionary = client.get_input_round_trip()
+	var confirmed: int = client.get_confirmed_input_sequence()
+	expect(name, confirmed > 0 and confirmed <= last, "confirmed %d of %d sent" % [confirmed, last])
+	expect(name, measured["samples"] >= 10, "samples %s" % str(measured["samples"]))
+	expect(name, measured["mean_ms"] >= 0.0 and measured["mean_ms"] <= 1000.0, "mean_ms %s" % str(measured["mean_ms"]))
+	expect(name, measured["worst_ms"] >= measured["mean_ms"], "worst %s below mean %s" % [str(measured["worst_ms"]), str(measured["mean_ms"])])
+	expect(name, measured["last_ms"] >= 0.0, "last_ms %s" % str(measured["last_ms"]))
+	expect(name, measured["silent_ms"] < 500, "silent_ms %s while inputs were going" % str(measured["silent_ms"]))
+	# Let everything that waits be confirmed, then send one input and do not read for 300 ms of real time.
+	await pump([client], func(): return client.get_input_round_trip()["silent_ms"] == 0, 3.0)
+	expect(name, client.send_input(PackedByteArray([0, 0])) > 0, "the input was refused")
+	OS.delay_msec(300)
+	var silent: int = client.get_input_round_trip()["silent_ms"]
+	expect(name, silent >= 250 and silent < 2000, "silent_ms %d after 300 ms" % silent)
+	client.disconnect_from_server()
+	expect(name, client.get_confirmed_input_sequence() == 0 and client.get_input_round_trip()["samples"] == 0, "numbers after leaving: %d, %s" % [client.get_confirmed_input_sequence(), str(client.get_input_round_trip())])
 	finish(name, before)
 
 

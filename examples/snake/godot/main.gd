@@ -28,9 +28,12 @@ const HEAD_CORRECTION_SECONDS := 0.15
 const HEAD_SNAP_DISTANCE := 3.0
 # A step of a shown head that is this much away from what its heading and the speed give is a jump to correct, in meters.
 const HEAD_JUMP_THRESHOLD := 0.25
+# The server is silent about the inputs for this long (ms, see TesseraClient.get_input_round_trip) and the next inputs count
+# as lost: each frame that sends one while that lasts adds one to inputs_lost.
+const LOST_AFTER_MS := 2000
 
 var client := TesseraClient.new()
-var ping := PingTracker.new()  # the full round trip of our inputs, as the head says (see _read_ack)
+var inputs_lost := 0  # the inputs that went out while the server had been silent for LOST_AFTER_MS, since the connection began
 var own_trail := BodyTrail.new()  # the path of the head of your snake as it is drawn, which the body is laid along
 # head id -> {"track": HeadTrack, "fix": Correction, "last_position", "last_heading", "framework" (where the framework smooths it),
 # "shown", "shown_heading", "raw" (null before the first), "tick", "own"}
@@ -162,7 +165,6 @@ func _process(delta: float) -> void:
 	if SnakeLogic.retry_is_due(retry_at, now):
 		retry_at = -1
 		_try_to_connect()
-	_read_ack(now)
 	_read_heads(now, delta)
 	_refresh_blip_scores()
 	_send_input(delta)
@@ -191,30 +193,15 @@ func _send_input(delta: float) -> void:
 		turn = SnakeLogic.steer_byte(last_heading, _wanted_direction())
 	var sequence := client.send_input(SnakeLogic.name_input(turn, "" if name_is_confirmed() else player_name_text))
 	if sequence > 0:
-		note_input_sent(sequence, Time.get_ticks_msec())
+		note_input_sent(client.get_input_round_trip())
 
 
-# The server writes on the head of each player the number of the input it last used (see Game::AckOf), so the round trip
-# of an input is the time from sending it to reading its number there. Besides the network both ways it includes up to two
-# ticks of the server (33 to 66 ms at 30 Hz): the wait for the tick that uses the input, and the one before that. Nothing
-# can be read while there is no head, so then nothing waits.
-func _read_ack(now: int) -> void:
-	if own_head < 0:
-		return
-	var ack = client.get_property(own_head, "ack")
-	if ack != null:
-		note_ack(int(ack), now)
-	ping.expire(now)
-
-
-# An input with this number went out at this time, in ms of Time.get_ticks_msec().
-func note_input_sent(sequence: int, now_ms: int) -> void:
-	ping.sent(sequence, now_ms)
-
-
-# The head says this ack at this time.
-func note_ack(ack: int, now_ms: int) -> void:
-	ping.acked(ack, now_ms)
+# The client of the framework measures the round trip of the inputs (TesseraClient.get_input_round_trip: the time from
+# sending an input to the state that shows the server used it, with up to two ticks of the server in it) and the game only
+# shows it. An input that goes out while the server has been silent about them for LOST_AFTER_MS counts as lost.
+func note_input_sent(round_trip: Dictionary) -> void:
+	if int(round_trip.get("silent_ms", 0)) >= LOST_AFTER_MS:
+		inputs_lost += 1
 
 
 # Where the player wants the snake to go, as a direction on the ground. The keys come first: W, A, S and D (or the arrows)
@@ -484,7 +471,6 @@ func _on_entity_appeared(id: int) -> void:
 	elif kind == SnakeLogic.KIND_HEAD and mine:
 		own_head = id
 		state = SnakeLogic.State.ALIVE
-		ping.clear_pending()
 		# The prediction needs the heading as well as the position, because the head turns. It starts with the first
 		# state that arrives after this, which the server sends as soon as it has an input to confirm.
 		if client.set_prediction(id, PackedStringArray(["position", "heading"]), SnakeLogic.predict) != OK:
@@ -512,7 +498,6 @@ func _on_entity_removed(id: int) -> void:
 		heads.erase(id)
 		head_ids.erase(id)
 		own_trail.clear()
-		ping.clear_pending()
 		client.clear_prediction()
 		state = SnakeLogic.State.DEAD
 
@@ -559,7 +544,7 @@ func _forget_entities() -> void:
 	_last_arrival_ms = -1
 	playout.reset()
 	tuner = DelayTuner.new()
-	ping.reset()
+	inputs_lost = 0
 	if state != SnakeLogic.State.MENU:
 		state = SnakeLogic.State.CONNECTING
 
@@ -640,6 +625,11 @@ func state_name() -> String:
 	return SnakeLogic.State.keys()[state].to_lower()
 
 
+# The group "ping" of the statistics: what the client measures, and the inputs that were counted as lost.
+func ping_group() -> Dictionary:
+	return SnakeLogic.ping_fields(client.get_input_round_trip(), inputs_lost)
+
+
 # One line about the client, for --stats and for F3 on the screen (SnakeLogic.stats_line says how it looks).
 func stats_text() -> String:
 	var counts := counts_by_kind()
@@ -653,7 +643,7 @@ func stats_text() -> String:
 		"state": state_name(), "heads": counts[SnakeLogic.KIND_HEAD], "segments": counts[SnakeLogic.KIND_SEGMENT],
 		"food": counts[SnakeLogic.KIND_FOOD], "blips": counts[SnakeLogic.KIND_BLIP], "own_head": own_head,
 		"name": shown_name, "fps": Engine.get_frames_per_second(),
-		"ping": {"samples": ping.count(), "avg": ping.average_ms(), "worst": ping.worst_ms(), "lost": ping.lost},
+		"ping": ping_group(),
 		"smoothing": client.get_interpolation_stats(), "prediction": client.get_prediction_stats(),
 		"playout": {"target": tuner.target_delay_ticks(), "shown": playout.lag_ticks(), "extrapolating": playout.extrapolating_ticks(),
 			"stalls": playout.stalls, "rewinds": playout.rewinds}})

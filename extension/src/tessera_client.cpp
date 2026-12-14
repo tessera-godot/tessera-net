@@ -9,6 +9,7 @@
 #include <cstring>
 #include <exception>
 #include <godot_cpp/classes/global_constants.hpp>
+#include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/core/binder_common.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
@@ -78,9 +79,15 @@ Variant ToVariant(const ext::Value& value) {
     return Variant();
 }
 
+// The time the inputs are measured with: the clock of Godot, in whole milliseconds.
+int64_t GodotClockMs() {
+    const Time* time = Time::get_singleton();
+    return time != nullptr ? static_cast<int64_t>(time->get_ticks_msec()) : 0;
+}
+
 } // namespace
 
-TesseraClient::TesseraClient() : session_(OpenEnet) {}
+TesseraClient::TesseraClient() : session_(OpenEnet, GodotClockMs) {}
 
 TesseraClient::~TesseraClient() {
     // The session says goodbye to the server when it goes; nothing may escape from a destructor.
@@ -429,6 +436,29 @@ Dictionary TesseraClient::get_interpolation_stats() const {
     return result;
 }
 
+int64_t TesseraClient::get_confirmed_input_sequence() const {
+    return static_cast<int64_t>(session_.ConfirmedInputSequence());
+}
+
+Dictionary TesseraClient::get_input_round_trip() const {
+    Dictionary result;
+    result["samples"] = static_cast<int64_t>(0);
+    result["mean_ms"] = -1.0;
+    result["worst_ms"] = -1.0;
+    result["last_ms"] = -1.0;
+    result["silent_ms"] = static_cast<int64_t>(0);
+    try {
+        const net::InputRoundTripStats stats = session_.InputRoundTripReport();
+        result["samples"] = static_cast<int64_t>(stats.samples);
+        result["mean_ms"] = stats.mean_ms;
+        result["worst_ms"] = stats.worst_ms;
+        result["last_ms"] = stats.last_ms;
+        result["silent_ms"] = stats.silent_ms;
+    } catch (const std::exception&) {
+    }
+    return result;
+}
+
 // The first time the rule fails, one warning says why; the prediction is already off. The session hands the
 // reason over only once for each failure.
 void TesseraClient::ReportRuleFailure() {
@@ -545,6 +575,9 @@ void TesseraClient::_bind_methods() {
                          &TesseraClient::get_interpolated_property);
     ClassDB::bind_method(D_METHOD("is_interpolating"), &TesseraClient::is_interpolating);
     ClassDB::bind_method(D_METHOD("get_interpolation_stats"), &TesseraClient::get_interpolation_stats);
+    ClassDB::bind_method(D_METHOD("get_confirmed_input_sequence"),
+                         &TesseraClient::get_confirmed_input_sequence);
+    ClassDB::bind_method(D_METHOD("get_input_round_trip"), &TesseraClient::get_input_round_trip);
     ClassDB::bind_method(D_METHOD("get_connection_id"), &TesseraClient::get_connection_id);
     ClassDB::bind_method(D_METHOD("get_state"), &TesseraClient::get_state);
     ClassDB::bind_method(D_METHOD("get_rejection"), &TesseraClient::get_rejection);

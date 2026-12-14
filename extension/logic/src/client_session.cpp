@@ -4,6 +4,7 @@
 #include "tessera/net/entity_id.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <exception>
 #include <iterator>
@@ -50,11 +51,19 @@ private:
     bool& flag_;
 };
 
+// The clock of a session that was not given one.
+int64_t SteadyClockMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
 const char* const kRefusedInRule = "a prediction rule cannot call back into the client";
 
 } // namespace
 
-ClientSession::ClientSession(TransportFactory factory) : factory_(std::move(factory)) {}
+ClientSession::ClientSession(TransportFactory factory, ClockMs clock)
+    : factory_(std::move(factory)), clock_(clock ? std::move(clock) : ClockMs(SteadyClockMs)) {}
 
 ClientSession::~ClientSession() {
     Close();
@@ -74,6 +83,7 @@ void ClientSession::Close() noexcept {
     transport_.reset();
     schema_.reset();
     known_.clear();
+    round_trip_.Reset();
     previous_ = SessionState::Disconnected;
 }
 
@@ -135,6 +145,11 @@ void ClientSession::Poll(std::vector<SessionEvent>& out) {
     const FlagGuard guard(polling_);
     replica_->Poll();
     const SessionState state = ToSessionState(replica_->State());
+    if (state == SessionState::Connected) {
+        round_trip_.Confirmed(replica_->ConfirmedInputSequence(), clock_());
+    } else if (state == SessionState::Rejected || state == SessionState::Disconnected) {
+        round_trip_.Reset(); // the connection is over, and the inputs with it
+    }
 
     std::vector<uint64_t> now;
     if (state == SessionState::Connected) {
@@ -181,10 +196,26 @@ uint32_t ClientSession::SendInput(std::span<const uint8_t> bytes) noexcept {
         if (RuleRunning()) {
             return 0;
         }
-        return replica_ ? replica_->SendInput(bytes) : 0; // 0 as well when the client is not connected
+        if (!replica_) {
+            return 0;
+        }
+        const int64_t now_ms = clock_(); // the moment the player acted, before anything else takes time
+        const uint32_t sequence = replica_->SendInput(bytes); // 0 as well when the client is not connected
+        if (sequence > 0) {
+            round_trip_.Sent(sequence, now_ms);
+        }
+        return sequence;
     } catch (...) {
         return 0;
     }
+}
+
+uint32_t ClientSession::ConfirmedInputSequence() const noexcept {
+    return replica_ ? replica_->ConfirmedInputSequence() : 0;
+}
+
+net::InputRoundTripStats ClientSession::InputRoundTripReport() const {
+    return round_trip_.Stats(clock_());
 }
 
 int64_t ClientSession::ConnectionId() const noexcept {
