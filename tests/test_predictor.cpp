@@ -6,10 +6,12 @@
 #include "tessera/net/replication/property_codecs.hpp"
 #include "test_support.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -664,4 +666,241 @@ TESSERA_TEST(the_settings_can_change_without_restarting_the_prediction) {
     TESSERA_CHECK(predictor.Status() == PredictionStatus::Active && predictor.Pending() == 1);
     double out[3] = {};
     TESSERA_CHECK(predictor.Displayed(out) && Near(out[0], 13.0, kStep));
+}
+
+namespace {
+
+constexpr double kPi = std::numbers::pi;
+constexpr double kAngleStep = 2.0 * kPi / 1024.0; // the angle of the test type has 10 bits
+
+// How far apart two angles are around the circle (0 to pi), whatever turns they are written with.
+double Circular(double a, double b) {
+    return std::fabs(std::remainder(a - b, 2.0 * kPi));
+}
+
+} // namespace
+
+TESSERA_TEST(an_angle_error_slides_instead_of_jumping) {
+    const ReplicationSchema schema = MakeTestSchema();
+    Source source(schema);
+    Predictor predictor(schema);
+    TESSERA_CHECK(predictor.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.0), 0.1), nullptr));
+    TESSERA_CHECK(predictor.Reconcile(1, source.Set(0.0, 0.0, 0.0, 1.0f), 0, kDt));
+    TESSERA_CHECK(predictor.Predict(1, std::vector<uint8_t>{0, 0, 0}, kDt));
+    TESSERA_CHECK(predictor.Reconcile(2, source.Set(0.0, 0.0, 0.0, 1.2f), 1, kDt));
+    double out[4] = {};
+    TESSERA_CHECK(predictor.Displayed(out));
+    TESSERA_CHECK(Circular(out[3], 1.0) <= kAngleStep); // what was shown does not jump
+    double previous = out[3];
+    const double expected[] = {1.05, 1.1, 1.15, 1.2};
+    for (const double want : expected) {
+        predictor.Advance(0.025);
+        TESSERA_CHECK(predictor.Displayed(out));
+        TESSERA_CHECK(Near(out[3], want, kAngleStep));
+        TESSERA_CHECK(out[3] >= previous - 1e-9); // it only goes towards the corrected angle
+        previous = out[3];
+    }
+    predictor.Advance(0.025); // and it stays there
+    TESSERA_CHECK(predictor.Displayed(out));
+    TESSERA_CHECK(Near(out[3], 1.2, kAngleStep));
+}
+
+TESSERA_TEST(an_angle_goes_the_short_way_round_across_the_wrap) {
+    const ReplicationSchema schema = MakeTestSchema();
+    // From just under a whole turn to just over zero is 0.18 radians on, not 6.1 back.
+    const struct {
+        float from;
+        float to;
+    } cases[] = {{6.2f, 0.1f}, {0.1f, 6.2f}};
+    for (const auto& turn : cases) {
+        Source source(schema);
+        Predictor predictor(schema);
+        TESSERA_CHECK(predictor.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.0), 0.1), nullptr));
+        TESSERA_CHECK(predictor.Reconcile(1, source.Set(0.0, 0.0, 0.0, turn.from), 0, kDt));
+        TESSERA_CHECK(predictor.Predict(1, std::vector<uint8_t>{0, 0, 0}, kDt));
+        TESSERA_CHECK(predictor.Reconcile(2, source.Set(0.0, 0.0, 0.0, turn.to), 1, kDt));
+        double out[4] = {};
+        TESSERA_CHECK(predictor.Displayed(out));
+        TESSERA_CHECK(Circular(out[3], turn.from) <= kAngleStep);
+        double distance = Circular(out[3], turn.to);
+        for (int i = 0; i < 10; ++i) {
+            predictor.Advance(0.01);
+            TESSERA_CHECK(predictor.Displayed(out));
+            TESSERA_CHECK(Circular(out[3], turn.to) <= distance + 1e-9); // it never gets further
+            distance = Circular(out[3], turn.to);
+            // The long way would pass through the middle of the circle.
+            TESSERA_CHECK(out[3] < 1.0 || out[3] > 5.0);
+        }
+        TESSERA_CHECK(Circular(out[3], turn.to) <= kAngleStep);
+    }
+}
+
+TESSERA_TEST(the_step_at_the_end_of_a_turn_is_bounded) {
+    const ReplicationSchema schema = MakeTestSchema();
+    Source source(schema);
+    Predictor predictor(schema);
+    // The player's rule turns 0.05 radians for each input; the server turned 0.12 more than that by the time
+    // it used all of them: what is left of a turn that was still on its way.
+    TESSERA_CHECK(predictor.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.05), 0.1), nullptr));
+    TESSERA_CHECK(predictor.Reconcile(1, source.Set(0.0, 0.0, 0.0, 1.0f), 0, kDt));
+    for (uint32_t sequence = 1; sequence <= 10; ++sequence) {
+        TESSERA_CHECK(predictor.Predict(sequence, std::vector<uint8_t>{0, 0, 1}, kDt));
+    }
+    double out[4] = {};
+    TESSERA_CHECK(predictor.Displayed(out));
+    const double first = out[3];
+    TESSERA_CHECK(Near(first, 1.5, kAngleStep));
+    TESSERA_CHECK(predictor.Reconcile(2, source.Set(0.0, 0.0, 0.0, 1.62f), 10, kDt));
+    TESSERA_CHECK(predictor.Displayed(out));
+    double previous = out[3];
+    double largest = Circular(out[3], first);
+    double travelled = largest;
+    for (int frame = 0; frame < 10; ++frame) {
+        predictor.Advance(1.0 / 60.0);
+        TESSERA_CHECK(predictor.Displayed(out));
+        const double step = Circular(out[3], previous);
+        largest = std::max(largest, step);
+        travelled += step;
+        previous = out[3];
+    }
+    // 0.12 radians over 0.1 seconds, shown 60 times a second: 0.02 a frame, and not 0.12 at once.
+    TESSERA_CHECK(largest <= 0.12 * (1.0 / 60.0) / 0.1 + kAngleStep);
+    TESSERA_CHECK(Near(travelled, 0.12, kAngleStep));
+    TESSERA_CHECK(Near(out[3], 1.62, kAngleStep));
+}
+
+TESSERA_TEST(smoothing_an_angle_does_not_change_the_positions) {
+    const ReplicationSchema schema = MakeTestSchema();
+    Source source(schema);
+    Predictor with_angle(schema);
+    Predictor without(schema);
+    TESSERA_CHECK(with_angle.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.05), 0.1), nullptr));
+    PredictionConfig only_positions = Config(
+        [](std::span<double> state, std::span<const uint8_t> input, double) {
+            state[0] += static_cast<double>(input[0]) * 0.5;
+            state[2] += static_cast<double>(input[1]) * 0.5;
+            return true;
+        },
+        {kPosition});
+    only_positions.smoothing_seconds = 0.1;
+    TESSERA_CHECK(without.Configure(only_positions, nullptr));
+    const uint32_t* first = source.Set(10.0, 0.0, 20.0, 1.0f);
+    TESSERA_CHECK(with_angle.Reconcile(1, first, 0, kDt));
+    TESSERA_CHECK(without.Reconcile(1, first, 0, kDt));
+    uint64_t tick = 1;
+    for (uint32_t step = 1; step <= 30; ++step) {
+        const std::vector<uint8_t> input = {static_cast<uint8_t>(step % 5), static_cast<uint8_t>(step % 3),
+                                            static_cast<uint8_t>(step % 2)};
+        TESSERA_CHECK(with_angle.Predict(step, input, kDt));
+        TESSERA_CHECK(without.Predict(step, input, kDt));
+        if (step % 3 == 0) {
+            // A server that disagrees by different amounts, once by far more than the snap distance.
+            const double extra = step == 21 ? 4.0 : 0.3 * static_cast<double>(step % 4);
+            const uint32_t* state = source.Set(10.0 + 0.8 * step + extra, 0.0, 20.0 + 0.4 * step,
+                                               0.2f * static_cast<float>(step % 7));
+            ++tick;
+            TESSERA_CHECK(with_angle.Reconcile(tick, state, step - 1, kDt));
+            TESSERA_CHECK(without.Reconcile(tick, state, step - 1, kDt));
+        }
+        with_angle.Advance(0.017);
+        without.Advance(0.017);
+        double a[4] = {};
+        double b[3] = {};
+        TESSERA_CHECK(with_angle.Displayed(a) && without.Displayed(b));
+        TESSERA_CHECK(a[0] == b[0] && a[1] == b[1] && a[2] == b[2]);
+        TESSERA_CHECK(with_angle.Stats().last_error == without.Stats().last_error);
+        TESSERA_CHECK(with_angle.Stats().snaps == without.Stats().snaps);
+    }
+    TESSERA_CHECK(with_angle.Stats().snaps >= 1 &&
+                  with_angle.Stats().snaps < with_angle.Stats().reconciliations);
+}
+
+TESSERA_TEST(a_snap_jumps_the_angle_too_and_an_angle_alone_never_snaps) {
+    const ReplicationSchema schema = MakeTestSchema();
+    {
+        Source source(schema);
+        Predictor predictor(schema);
+        TESSERA_CHECK(predictor.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.0), 0.1, 2.0), nullptr));
+        TESSERA_CHECK(predictor.Reconcile(1, source.Set(100.0, 0.0, 50.0, 1.0f), 0, kDt));
+        TESSERA_CHECK(predictor.Predict(1, std::vector<uint8_t>{5, 0, 0}, kDt));
+        // The position is 2.5 off, and the angle a whole radian: both are at the server's value at once.
+        TESSERA_CHECK(predictor.Reconcile(2, source.Set(105.0, 0.0, 50.0, 2.0f), 1, kDt));
+        TESSERA_CHECK(predictor.Stats().snaps == 1);
+        double out[4] = {};
+        TESSERA_CHECK(predictor.Displayed(out));
+        TESSERA_CHECK(Near(out[0], 105.0, 0.002));
+        TESSERA_CHECK(Circular(out[3], 2.0) <= kAngleStep);
+    }
+    {
+        // An angle that is far off, with the position right, slides: it is never a reason to jump.
+        Source source(schema);
+        Predictor predictor(schema);
+        TESSERA_CHECK(predictor.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.0), 0.1, 2.0), nullptr));
+        TESSERA_CHECK(predictor.Reconcile(1, source.Set(100.0, 0.0, 50.0, 0.5f), 0, kDt));
+        TESSERA_CHECK(predictor.Predict(1, std::vector<uint8_t>{0, 0, 0}, kDt));
+        TESSERA_CHECK(predictor.Reconcile(2, source.Set(100.0, 0.0, 50.0, 3.5f), 1, kDt));
+        TESSERA_CHECK(predictor.Stats().snaps == 0);
+        double out[4] = {};
+        TESSERA_CHECK(predictor.Displayed(out));
+        TESSERA_CHECK(Circular(out[3], 0.5) <= kAngleStep);
+        predictor.Advance(0.05);
+        TESSERA_CHECK(predictor.Displayed(out));
+        TESSERA_CHECK(Near(out[3], 2.0, kAngleStep));
+    }
+}
+
+TESSERA_TEST(integers_and_enums_still_change_at_once_while_an_angle_slides) {
+    const ReplicationSchema schema = MakeTestSchema();
+    Source source(schema);
+    Predictor predictor(schema);
+    PredictionConfig config = PositionAndAngle(Scaled(0.5, 0.5, 0.0), 0.1);
+    config.properties = {kPosition, kAngle, kHealth, kEnum};
+    TESSERA_CHECK(predictor.Configure(config, nullptr));
+    TESSERA_CHECK(predictor.Reconcile(1, source.Set(0.0, 0.0, 0.0, 1.0f, 10, 1), 0, kDt));
+    TESSERA_CHECK(predictor.Predict(1, std::vector<uint8_t>{0, 0, 0}, kDt));
+    TESSERA_CHECK(predictor.Reconcile(2, source.Set(0.0, 0.0, 0.0, 1.5f, 20, 3), 1, kDt));
+    double out[6] = {};
+    TESSERA_CHECK(predictor.Displayed(out));
+    TESSERA_CHECK(out[4] == 20.0 && out[5] == 3.0);
+    TESSERA_CHECK(Circular(out[3], 1.0) <= kAngleStep);
+    predictor.Advance(0.05);
+    TESSERA_CHECK(predictor.Displayed(out));
+    TESSERA_CHECK(out[4] == 20.0 && out[5] == 3.0);
+    TESSERA_CHECK(Near(out[3], 1.25, kAngleStep)); // still in the middle
+}
+
+TESSERA_TEST(a_correction_in_the_middle_of_an_angle_slide_starts_from_what_is_shown) {
+    const ReplicationSchema schema = MakeTestSchema();
+    Source source(schema);
+    Predictor predictor(schema);
+    TESSERA_CHECK(predictor.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.0), 0.1), nullptr));
+    TESSERA_CHECK(predictor.Reconcile(1, source.Set(0.0, 0.0, 0.0, 3.0f), 0, kDt));
+    TESSERA_CHECK(predictor.Predict(1, std::vector<uint8_t>{0, 0, 0}, kDt));
+    // The corrected angle is past half a turn.
+    TESSERA_CHECK(predictor.Reconcile(2, source.Set(0.0, 0.0, 0.0, 3.4f), 1, kDt));
+    predictor.Advance(0.05);
+    double out[4] = {};
+    TESSERA_CHECK(predictor.Displayed(out));
+    TESSERA_CHECK(Near(out[3], 3.2, kAngleStep));
+    const double before = out[3];
+    TESSERA_CHECK(predictor.Predict(2, std::vector<uint8_t>{0, 0, 0}, kDt));
+    TESSERA_CHECK(predictor.Reconcile(3, source.Set(0.0, 0.0, 0.0, 3.8f), 2, kDt));
+    TESSERA_CHECK(predictor.Displayed(out));
+    TESSERA_CHECK(Circular(out[3], before) <= kAngleStep); // no jump
+    predictor.Advance(1.0);
+    TESSERA_CHECK(predictor.Displayed(out));
+    TESSERA_CHECK(Circular(out[3], 3.8) <= kAngleStep);
+}
+
+TESSERA_TEST(smoothing_of_zero_seconds_corrects_the_angle_at_once) {
+    const ReplicationSchema schema = MakeTestSchema();
+    Source source(schema);
+    Predictor predictor(schema);
+    TESSERA_CHECK(predictor.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.0), 0.0), nullptr));
+    TESSERA_CHECK(predictor.Reconcile(1, source.Set(0.0, 0.0, 0.0, 1.0f), 0, kDt));
+    TESSERA_CHECK(predictor.Predict(1, std::vector<uint8_t>{0, 0, 0}, kDt));
+    TESSERA_CHECK(predictor.Reconcile(2, source.Set(0.0, 0.0, 0.0, 1.2f), 1, kDt));
+    double out[4] = {};
+    TESSERA_CHECK(predictor.Displayed(out));
+    TESSERA_CHECK(Near(out[3], 1.2, kAngleStep));
 }

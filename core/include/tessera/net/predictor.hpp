@@ -32,6 +32,8 @@ struct PredictionConfig {
     std::vector<uint32_t> properties;
     PredictionRule rule;
     /// How long, in seconds (0 to 5), a difference between the prediction and the server takes to fade away.
+    /// A position and an angle fade (an angle by the shorter way round the circle); an integer or an enum,
+    /// which have nothing between their values, change at once.
     double smoothing_seconds = 0.1;
     /// A difference above this many world units is not faded: the shown position jumps to the corrected one.
     double snap_distance = 2.0;
@@ -50,7 +52,8 @@ struct PredictionStats {
     uint64_t snaps = 0;             ///< Corrections that jumped instead of fading.
     uint64_t rule_failures = 0;     ///< Times the rule failed (it is then off).
     uint64_t history_overflows = 0; ///< Times too many inputs waited for a confirmation.
-    double last_error = 0.0;        ///< The distance between what was shown and the corrected state.
+    double last_error =
+        0.0; ///< The distance between what was shown and the corrected state (positions only).
 };
 
 /// What the player's client believes about its own entity before the server has said so: the state after the
@@ -87,7 +90,9 @@ public:
 
     /// A state of the server arrived: `tick` is its tick, `entity_words` the quantized state of the entity
     /// (or nullptr if the entity has none) and `confirmed_sequence` the newest input that state reflects (0:
-    /// none). Drops the inputs the server has used, starts from the server's state and applies the rest. A
+    /// none). Drops the inputs the server has used, starts from the server's state and applies the rest. What
+    /// was shown then fades into the corrected state (see `PredictionConfig::smoothing_seconds`) unless the
+    /// position is further than `snap_distance`, which jumps the angles too; an angle alone never jumps. A
     /// tick that is not newer than the last one used is ignored. Returns true if the prediction was
     /// corrected.
     bool Reconcile(uint64_t tick, const uint32_t* entity_words, uint32_t confirmed_sequence,
