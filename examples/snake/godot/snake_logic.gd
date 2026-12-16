@@ -399,9 +399,10 @@ static func stats_line(fields: Dictionary) -> String:
 	var smoothing_text := "smoothing stalls %d, gap_holds %d, resyncs %d, lag %.1f ticks" % [
 		int(smoothing.get("stalls", 0)), int(smoothing.get("gap_holds", 0)), int(smoothing.get("resyncs", 0)),
 		float(smoothing.get("lag_ticks", 0.0))]
-	var prediction_text := "prediction %s, last_error %.3f, reconciliations %d, snaps %d" % [
+	var prediction_text := "prediction %s, last_error %.3f, angle_error %.3f, reconciliations %d, snaps %d" % [
 		str(prediction.get("state", "off")), float(prediction.get("last_error", 0.0)),
-		int(prediction.get("reconciliations", 0)), int(prediction.get("snaps", 0))]
+		float(prediction.get("last_angle_error", 0.0)), int(prediction.get("reconciliations", 0)),
+		int(prediction.get("snaps", 0))]
 	var heads_text := "heads delay target %d ticks, shown %.1f ticks, extrapolating %.1f, stalls %d, rewinds %d" % [
 		int(playout.get("target", 0)), float(playout.get("shown", 0.0)), float(playout.get("extrapolating", 0.0)),
 		int(playout.get("stalls", 0)), int(playout.get("rewinds", 0))]

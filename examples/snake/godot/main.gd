@@ -15,9 +15,12 @@ const DEFAULT_PORT := 7777
 # (see settle_heads), and their bodies are moved to follow them.
 const INTERPOLATION_DELAY_TICKS := 4
 const INTERPOLATION_SNAP_DISTANCE := 2.5
-# How long a correction of the prediction of your own head takes to fade (seconds), and the distance from which the head
-# jumps to the server instead of sliding (meters).
-const OWN_CORRECTION_SECONDS := 0.4
+# How long a correction of the prediction of your own head takes to fade (seconds): OWN_CORRECTION_SECONDS for a small
+# error, up to OWN_CORRECTION_MAX_SECONDS for one as big as the snap distance, in proportion (what the network leaves
+# after a pause is big, and is spread over more frames). The heading slides in the same time. And the distance from
+# which the head jumps to the server instead of sliding (meters).
+const OWN_CORRECTION_SECONDS := 0.15
+const OWN_CORRECTION_MAX_SECONDS := 0.4
 const OWN_SNAP_DISTANCE := 2.0
 # How long a head with no new state may be guessed past its last state, in ms (the server often stops for a
 # moment, and it does not run the ticks that it missed).
@@ -109,7 +112,10 @@ func _ready() -> void:
 # Sets how the extension corrects the prediction of your head. Before connecting is fine: they stay through a
 # reconnection.
 func apply_correction_settings() -> void:
+	# The longest time cannot be below the other one, so it goes back to "the same" first, and is set last.
+	client.smoothing_max_seconds = 0.0
 	client.smoothing_seconds = OWN_CORRECTION_SECONDS
+	client.smoothing_max_seconds = OWN_CORRECTION_MAX_SECONDS
 	client.snap_distance = OWN_SNAP_DISTANCE
 	if client.get_last_error() != "":
 		push_warning("Correction settings: " + client.get_last_error())
