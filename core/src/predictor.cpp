@@ -47,10 +47,20 @@ private:
     bool& flag_;
 };
 
-bool ValidSettings(double smoothing_seconds, double snap_distance, std::string* error) {
+bool ValidSettings(double smoothing_seconds, double smoothing_max_seconds, double snap_distance,
+                   std::string* error) {
     if (!std::isfinite(smoothing_seconds) || smoothing_seconds < 0.0 ||
         smoothing_seconds > kMaxSmoothingSeconds) {
         Describe(error, "the smoothing time must be from 0 to 5 seconds");
+        return false;
+    }
+    if (!std::isfinite(smoothing_max_seconds) || smoothing_max_seconds < 0.0 ||
+        smoothing_max_seconds > kMaxSmoothingSeconds) {
+        Describe(error, "the longest smoothing time must be from 0 to 5 seconds");
+        return false;
+    }
+    if (smoothing_max_seconds != 0.0 && smoothing_max_seconds < smoothing_seconds) {
+        Describe(error, "the longest smoothing time cannot be below the smoothing time");
         return false;
     }
     if (!std::isfinite(snap_distance) || snap_distance <= 0.0) {
@@ -86,7 +96,7 @@ bool Predictor::Configure(const PredictionConfig& config, std::string* error) {
         Describe(error, "the prediction needs a rule");
         return false;
     }
-    if (!ValidSettings(config.smoothing_seconds, config.snap_distance, error)) {
+    if (!ValidSettings(config.smoothing_seconds, config.smoothing_max_seconds, config.snap_distance, error)) {
         return false;
     }
     std::vector<Slot> slots;
@@ -126,6 +136,11 @@ bool Predictor::Configure(const PredictionConfig& config, std::string* error) {
 }
 
 bool Predictor::SetSettings(double smoothing_seconds, double snap_distance, std::string* error) {
+    return SetSettings(smoothing_seconds, config_.smoothing_max_seconds, snap_distance, error);
+}
+
+bool Predictor::SetSettings(double smoothing_seconds, double smoothing_max_seconds, double snap_distance,
+                            std::string* error) {
     if (rule_running_) {
         Describe(error, kRefusedInRule);
         return false;
@@ -134,10 +149,11 @@ bool Predictor::SetSettings(double smoothing_seconds, double snap_distance, std:
         Describe(error, "nothing is being predicted");
         return false;
     }
-    if (!ValidSettings(smoothing_seconds, snap_distance, error)) {
+    if (!ValidSettings(smoothing_seconds, smoothing_max_seconds, snap_distance, error)) {
         return false;
     }
     config_.smoothing_seconds = smoothing_seconds;
+    config_.smoothing_max_seconds = smoothing_max_seconds;
     config_.snap_distance = snap_distance;
     return true;
 }
@@ -174,6 +190,7 @@ void Predictor::ClearState() noexcept {
     any_tick_ = false;
     last_tick_ = 0;
     elapsed_ = 0.0;
+    slide_blend_ = 0.0;
     for (double& value : state_) {
         value = 0.0;
     }
@@ -182,13 +199,22 @@ void Predictor::ClearState() noexcept {
     }
 }
 
+// How long the last correction takes: the smoothing time for an error of 0, up to the longest time for an
+// error as big as the snap distance. A longest time of 0 means the smoothing time, whatever the error.
+double Predictor::SlideSeconds() const noexcept {
+    const double base = config_.smoothing_seconds;
+    const double longest = config_.smoothing_max_seconds > 0.0 ? config_.smoothing_max_seconds : base;
+    return base + (longest - base) * slide_blend_;
+}
+
 // The part of the last correction that has not faded yet: 1 when it begins, down to 0 (and no lower) after
-// the smoothing time.
+// the time it takes.
 double Predictor::SlideLeft() const noexcept {
-    if (config_.smoothing_seconds <= 0.0) {
+    const double seconds = SlideSeconds();
+    if (seconds <= 0.0) {
         return 0.0;
     }
-    return std::max(0.0, 1.0 - elapsed_ / config_.smoothing_seconds);
+    return std::max(0.0, 1.0 - elapsed_ / seconds);
 }
 
 void Predictor::Advance(double seconds) noexcept {
@@ -341,6 +367,7 @@ bool Predictor::Reconcile(uint64_t tick, const uint32_t* entity_words, uint32_t 
     }
     ++stats_.reconciliations;
     stats_.last_error = error;
+    slide_blend_ = std::min(1.0, error / config_.snap_distance);
     const bool jump = error > config_.snap_distance;
     if (jump) {
         ++stats_.snaps;
@@ -348,7 +375,7 @@ bool Predictor::Reconcile(uint64_t tick, const uint32_t* entity_words, uint32_t 
     for (double& value : shift_) {
         value = 0.0;
     }
-    if (had_state && !jump && config_.smoothing_seconds > 0.0) {
+    if (had_state && !jump && std::max(config_.smoothing_seconds, config_.smoothing_max_seconds) > 0.0) {
         // A position and an angle slide to the corrected value, an angle by the shorter way round; a count or
         // an enum has nothing between its values and changes at once.
         for (const Slot& slot : slots_) {

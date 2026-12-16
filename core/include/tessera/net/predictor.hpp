@@ -35,6 +35,11 @@ struct PredictionConfig {
     /// A position and an angle fade (an angle by the shorter way round the circle); an integer or an enum,
     /// which have nothing between their values, change at once.
     double smoothing_seconds = 0.1;
+    /// The longest a correction may take (0 to 5 seconds). 0, the default, means the same as
+    /// `smoothing_seconds`: every correction takes that long. Above it (and not below `smoothing_seconds`), a
+    /// correction takes from `smoothing_seconds`, for a position that is right, up to this, for a position
+    /// that is `snap_distance` off, in proportion to how far off it is.
+    double smoothing_max_seconds = 0.0;
     /// A difference above this many world units is not faded: the shown position jumps to the corrected one.
     double snap_distance = 2.0;
 };
@@ -75,6 +80,10 @@ public:
     /// Changes how a correction is shown, keeping everything else (the state, the history, a slide in
     /// progress). The same ranges as in `PredictionConfig`; returns false, changing nothing, outside them or
     /// when nothing is configured.
+    bool SetSettings(double smoothing_seconds, double smoothing_max_seconds, double snap_distance,
+                     std::string* error);
+    /// The same, keeping the longest time that is set. A smoothing time above it is refused: to raise both,
+    /// set the longest time first.
     bool SetSettings(double smoothing_seconds, double snap_distance, std::string* error);
 
     /// Forgets the configuration and everything predicted.
@@ -139,6 +148,7 @@ private:
     void Fail() noexcept;
     void DropConfirmed(uint32_t confirmed_sequence) noexcept;
     void ClearState() noexcept;
+    double SlideSeconds() const noexcept;
     double SlideLeft() const noexcept;
 
     const ReplicationSchema& schema_;
@@ -152,6 +162,7 @@ private:
     std::vector<double> work_;  // scratch for a reconciliation
     std::vector<double> shown_; // scratch: what was shown before a reconciliation
     double elapsed_ = 0.0;      // seconds since the last correction began
+    double slide_blend_ = 0.0;  // 0 to 1: how big the last error was, out of the snap distance
     std::array<InputEntry, kHistoryCapacity> history_{}; // the oldest first, from `head_`
     uint32_t head_ = 0;
     uint32_t pending_ = 0;

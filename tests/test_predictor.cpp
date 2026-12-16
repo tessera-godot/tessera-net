@@ -351,9 +351,11 @@ PredictionRule Scaled(double x_scale, double z_scale, double angle_scale) {
     };
 }
 
-PredictionConfig PositionAndAngle(PredictionRule rule, double smoothing, double snap = 2.0) {
+PredictionConfig PositionAndAngle(PredictionRule rule, double smoothing, double snap = 2.0,
+                                  double longest = 0.0) {
     PredictionConfig config = Config(std::move(rule), {kPosition, kAngle});
     config.smoothing_seconds = smoothing;
+    config.smoothing_max_seconds = longest;
     config.snap_distance = snap;
     return config;
 }
@@ -366,9 +368,11 @@ struct Slide {
     Source source;
     Predictor predictor;
 
-    explicit Slide(const ReplicationSchema& schema, double smoothing = 0.1, double snap = 2.0)
+    explicit Slide(const ReplicationSchema& schema, double smoothing = 0.1, double snap = 2.0,
+                   double longest = 0.0)
         : source(schema), predictor(schema) {
-        TESSERA_CHECK(predictor.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.0), smoothing, snap), nullptr));
+        TESSERA_CHECK(
+            predictor.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.0), smoothing, snap, longest), nullptr));
         TESSERA_CHECK(predictor.Reconcile(1, source.Set(100.0, 0.0, 50.0), 0, kDt));
     }
     double X() const {
@@ -903,4 +907,316 @@ TESSERA_TEST(smoothing_of_zero_seconds_corrects_the_angle_at_once) {
     double out[4] = {};
     TESSERA_CHECK(predictor.Displayed(out));
     TESSERA_CHECK(Near(out[3], 1.2, kAngleStep));
+}
+
+namespace {
+
+// What the correction of an x that is `gap` off (the player's rule goes half of what the server does) shows
+// `seconds` after it began, and where it ends.
+struct Fade {
+    Slide slide;
+    double from = 0.0;
+    double to = 0.0;
+    double error = 0.0;
+
+    Fade(const ReplicationSchema& schema, double smoothing, double longest, double snap, uint8_t input)
+        : slide(schema, smoothing, snap, longest) {
+        TESSERA_CHECK(slide.predictor.Predict(1, std::vector<uint8_t>{input}, kDt));
+        from = slide.X();
+        TESSERA_CHECK(slide.predictor.Reconcile(2, slide.source.Set(100.0 + input, 0.0, 50.0), 1, kDt));
+        to = 100.0 + input;
+        error = slide.predictor.Stats().last_error;
+    }
+    // Where the correction is when `fraction` of the way: what is shown there if the time is the one
+    // expected.
+    double At(double fraction) const {
+        return from + (to - from) * fraction;
+    }
+};
+
+// The time a correction takes for an error, by the formula of the settings.
+double ExpectedSeconds(double smoothing, double longest, double snap, double error) {
+    return smoothing + (longest - smoothing) * std::min(1.0, error / snap);
+}
+
+} // namespace
+
+TESSERA_TEST(the_longest_smoothing_time_is_checked) {
+    const ReplicationSchema schema = MakeTestSchema();
+    TESSERA_CHECK(PredictionConfig{}.smoothing_max_seconds == 0.0);
+    const double inf = std::numeric_limits<double>::infinity();
+    {
+        Predictor predictor(schema);
+        for (const double bad : {-1.0, 5.1, std::numeric_limits<double>::quiet_NaN(), inf, -inf, 0.3}) {
+            PredictionConfig config = Config(MoveXByInput());
+            config.smoothing_seconds = 0.4;
+            config.smoothing_max_seconds = bad; // 0.3 is below the smoothing time
+            std::string error;
+            TESSERA_CHECK(!predictor.Configure(config, &error) && !error.empty());
+            TESSERA_CHECK(predictor.Status() == PredictionStatus::Off);
+        }
+        for (const double good : {0.0, 0.4, 5.0}) {
+            PredictionConfig config = Config(MoveXByInput());
+            config.smoothing_seconds = 0.4;
+            config.smoothing_max_seconds = good;
+            TESSERA_CHECK(predictor.Configure(config, nullptr));
+            TESSERA_CHECK(predictor.Config().smoothing_max_seconds == good);
+        }
+    }
+    {
+        Predictor predictor(schema);
+        TESSERA_CHECK(!predictor.SetSettings(0.1, 0.5, 2.0, nullptr)); // nothing is set yet
+        PredictionConfig config = Config(MoveXByInput());
+        config.smoothing_seconds = 0.1;
+        config.smoothing_max_seconds = 0.5;
+        TESSERA_CHECK(predictor.Configure(config, nullptr));
+        for (const double bad : {-1.0, 5.1, std::numeric_limits<double>::quiet_NaN(), inf, -inf}) {
+            std::string error;
+            TESSERA_CHECK(!predictor.SetSettings(0.1, bad, 2.0, &error) && !error.empty());
+        }
+        std::string error;
+        TESSERA_CHECK(!predictor.SetSettings(0.4, 0.3, 2.0, &error) &&
+                      !error.empty()); // below the smoothing time
+        TESSERA_CHECK(predictor.Config().smoothing_seconds == 0.1 &&
+                      predictor.Config().smoothing_max_seconds == 0.5 &&
+                      predictor.Config().snap_distance == 2.0);
+        TESSERA_CHECK(predictor.SetSettings(0.2, 3.0, 1.5, nullptr));
+        TESSERA_CHECK(predictor.Config().smoothing_seconds == 0.2 &&
+                      predictor.Config().smoothing_max_seconds == 3.0 &&
+                      predictor.Config().snap_distance == 1.5);
+        TESSERA_CHECK(
+            predictor.SetSettings(3.0, 3.0, 1.5, nullptr)); // as long as the smoothing time is allowed
+        TESSERA_CHECK(predictor.SetSettings(0.2, 3.0, 1.5, nullptr));
+        // The settings of three numbers keep the longest time that is set.
+        TESSERA_CHECK(predictor.SetSettings(0.25, 1.0, nullptr));
+        TESSERA_CHECK(predictor.Config().smoothing_seconds == 0.25 &&
+                      predictor.Config().smoothing_max_seconds == 3.0 &&
+                      predictor.Config().snap_distance == 1.0);
+        // ...and refuse a smoothing time above it, saying why.
+        error.clear();
+        TESSERA_CHECK(!predictor.SetSettings(3.5, 1.0, &error) && !error.empty());
+        TESSERA_CHECK(predictor.Config().smoothing_seconds == 0.25);
+        // The default, 0, means the same as the smoothing time, so any smoothing time goes with it.
+        TESSERA_CHECK(predictor.SetSettings(0.1, 0.0, 1.0, nullptr));
+        TESSERA_CHECK(predictor.SetSettings(4.0, 1.0, nullptr));
+        TESSERA_CHECK(predictor.Config().smoothing_max_seconds == 0.0);
+    }
+}
+
+TESSERA_TEST(with_the_default_the_corrections_are_the_ones_they_were) {
+    const ReplicationSchema schema = MakeTestSchema();
+    // The numbers of a slide of 0.1 seconds, with the longest time the same as the smoothing time.
+    {
+        Slide slide(schema, 0.1, 2.0, 0.1);
+        TESSERA_CHECK(slide.predictor.Predict(1, std::vector<uint8_t>{1}, kDt));
+        TESSERA_CHECK(slide.predictor.Reconcile(2, slide.source.Set(101.0, 0.0, 50.0), 1, kDt));
+        const double expected[] = {100.625, 100.75, 100.875, 101.0};
+        for (const double want : expected) {
+            slide.predictor.Advance(0.025);
+            TESSERA_CHECK(Near(slide.X(), want, 0.002));
+        }
+    }
+    // The same corrections with 0 and with the smoothing time as the longest: the same numbers to the last
+    // bit, and what a plain slide from what was shown to what is corrected gives.
+    for (const double longest : {0.0, 0.1}) {
+        Fade fade(schema, 0.1, longest, 2.0, 2);
+        Fade twin(schema, 0.0, 0.0, 2.0, 2); // corrected at once
+        double elapsed = 0.0;
+        for (const double step : {0.02, 0.03, 0.03, 0.02, 0.05}) {
+            fade.slide.predictor.Advance(step);
+            elapsed += step;
+            TESSERA_CHECK(Near(fade.slide.X(),
+                               fade.from + (twin.slide.X() - fade.from) * std::min(1.0, elapsed / 0.1),
+                               1e-9));
+        }
+    }
+    // Two predictors that differ only in the longest time (0 and the smoothing time) show the same numbers at
+    // every step of a long run of corrections that arrive before the last has faded.
+    Source source(schema);
+    Predictor by_default(schema);
+    Predictor explicit_time(schema);
+    PredictionConfig config = PositionAndAngle(Scaled(0.5, 0.5, 0.05), 0.1);
+    TESSERA_CHECK(by_default.Configure(config, nullptr));
+    config.smoothing_max_seconds = 0.1;
+    TESSERA_CHECK(explicit_time.Configure(config, nullptr));
+    const uint32_t* first = source.Set(10.0, 0.0, 20.0, 1.0f);
+    TESSERA_CHECK(by_default.Reconcile(1, first, 0, kDt));
+    TESSERA_CHECK(explicit_time.Reconcile(1, first, 0, kDt));
+    uint64_t tick = 1;
+    for (uint32_t step = 1; step <= 40; ++step) {
+        const std::vector<uint8_t> input = {static_cast<uint8_t>(step % 5), static_cast<uint8_t>(step % 3),
+                                            static_cast<uint8_t>(step % 2)};
+        TESSERA_CHECK(by_default.Predict(step, input, kDt));
+        TESSERA_CHECK(explicit_time.Predict(step, input, kDt));
+        if (step % 2 == 0) {
+            const double extra = step == 30 ? 4.0 : 0.2 * static_cast<double>(step % 5);
+            const uint32_t* state = source.Set(10.0 + 0.8 * step + extra, 0.0, 20.0 + 0.4 * step,
+                                               0.3f * static_cast<float>(step % 5));
+            ++tick;
+            TESSERA_CHECK(by_default.Reconcile(tick, state, step - 1, kDt));
+            TESSERA_CHECK(explicit_time.Reconcile(tick, state, step - 1, kDt));
+        }
+        const double advance = 0.004 * static_cast<double>(1 + step % 7);
+        by_default.Advance(advance);
+        explicit_time.Advance(advance);
+        double a[4] = {};
+        double b[4] = {};
+        TESSERA_CHECK(by_default.Displayed(a) && explicit_time.Displayed(b));
+        TESSERA_CHECK(a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3]);
+    }
+}
+
+TESSERA_TEST(a_bigger_error_takes_longer_to_fade) {
+    const ReplicationSchema schema = MakeTestSchema();
+    // 0.1 seconds for an error of 0, 0.5 for one as big as the snap distance (2), in proportion.
+    for (const int input : {1, 2, 3}) {
+        Fade fade(schema, 0.1, 0.5, 2.0, static_cast<uint8_t>(input));
+        const double seconds = ExpectedSeconds(0.1, 0.5, 2.0, fade.error);
+        TESSERA_CHECK(Near(fade.error, 0.5 * input, 0.01));
+        TESSERA_CHECK(fade.slide.predictor.Stats().snaps == 0);
+        fade.slide.predictor.Advance(seconds / 2.0);
+        TESSERA_CHECK(Near(fade.slide.X(), fade.At(0.5), 0.003)); // half way: it fades in a straight line
+        fade.slide.predictor.Advance(seconds / 2.0 - 0.02);
+        TESSERA_CHECK(std::fabs(fade.slide.X() - fade.to) > 0.01); // and it is not over yet
+        fade.slide.predictor.Advance(0.021);
+        TESSERA_CHECK(Near(fade.slide.X(), fade.to, 0.002));
+    }
+    // An error as big as the snap distance takes the longest time and still slides.
+    const double limit = Fade(schema, 0.1, 0.5, 100.0, 4).error;
+    {
+        Fade fade(schema, 0.1, 0.5, limit, 4);
+        TESSERA_CHECK(fade.slide.predictor.Stats().snaps == 0);
+        fade.slide.predictor.Advance(0.48);
+        TESSERA_CHECK(std::fabs(fade.slide.X() - fade.to) > 0.01);
+        fade.slide.predictor.Advance(0.021);
+        TESSERA_CHECK(Near(fade.slide.X(), fade.to, 0.002));
+    }
+    // Above it, the position jumps and there is nothing to fade.
+    {
+        Fade fade(schema, 0.1, 0.5, 2.0, 5);
+        TESSERA_CHECK(fade.slide.predictor.Stats().snaps == 1);
+        TESSERA_CHECK(Near(fade.slide.X(), fade.to, 0.002));
+    }
+}
+
+TESSERA_TEST(a_small_error_stays_as_quick_as_the_smoothing_time) {
+    const ReplicationSchema schema = MakeTestSchema();
+    Slide slide(schema, 0.1, 2.0, 0.5);
+    TESSERA_CHECK(slide.predictor.Predict(1, std::vector<uint8_t>{0}, kDt));
+    const double from = slide.X();
+    TESSERA_CHECK(slide.predictor.Reconcile(2, slide.source.Set(100.02, 0.0, 50.0), 1, kDt));
+    const double error = slide.predictor.Stats().last_error;
+    TESSERA_CHECK(Near(error, 0.02, 0.005));
+    const double seconds = ExpectedSeconds(0.1, 0.5, 2.0, error); // about 0.104
+    TESSERA_CHECK(seconds > 0.1 && seconds < 0.106);
+    slide.predictor.Advance(seconds - 0.015);
+    TESSERA_CHECK(std::fabs(slide.X() - (from + error)) > 1e-4 && slide.X() > from);
+    // Past the smoothing time and short of the time of this error: a tiny part is still to go.
+    slide.predictor.Advance(0.013);
+    TESSERA_CHECK(std::fabs(slide.X() - (from + error)) > 1e-4);
+    slide.predictor.Advance(0.005);
+    TESSERA_CHECK(Near(slide.X(), from + error, 1e-9));
+}
+
+TESSERA_TEST(a_correction_in_the_middle_of_a_slide_takes_its_time_from_the_new_error) {
+    const ReplicationSchema schema = MakeTestSchema();
+    // The first correction is of 1.0 and takes 0.3 seconds. A tenth of a second into it another one arrives.
+    // 101.5, 102.5 and 103.0 are errors of 0.17, 1.17 and 1.67 against what is shown then.
+    for (const double server : {101.5, 102.5, 103.0}) {
+        Fade fade(schema, 0.1, 0.5, 2.0, 2);
+        TESSERA_CHECK(Near(fade.error, 1.0, 0.01));
+        fade.slide.predictor.Advance(0.1);
+        const double shown = fade.slide.X();
+        TESSERA_CHECK(Near(shown, fade.At(1.0 / 3.0), 0.003));
+        TESSERA_CHECK(fade.slide.predictor.Predict(2, std::vector<uint8_t>{0}, kDt));
+        TESSERA_CHECK(fade.slide.predictor.Reconcile(3, fade.slide.source.Set(server, 0.0, 50.0), 2, kDt));
+        TESSERA_CHECK(Near(fade.slide.X(), shown, 0.002)); // no jump
+        // The error is measured against what is shown, not against what was predicted.
+        const double error = fade.slide.predictor.Stats().last_error;
+        TESSERA_CHECK(Near(error, server - shown, 0.01));
+        const double seconds = ExpectedSeconds(0.1, 0.5, 2.0, error);
+        fade.slide.predictor.Advance(seconds - 0.01);
+        TESSERA_CHECK(std::fabs(fade.slide.X() - server) > 0.003); // not over a moment before that time
+        fade.slide.predictor.Advance(0.011);
+        TESSERA_CHECK(
+            Near(fade.slide.X(), server, 0.002)); // and over at it: not after the 0.2 that were left
+    }
+}
+
+TESSERA_TEST(a_zero_base_with_a_longest_time_slides_only_what_is_not_small) {
+    const ReplicationSchema schema = MakeTestSchema();
+    {
+        // An error of 0.5 is a quarter of the way to the snap distance: a quarter of 0.4 seconds.
+        Fade fade(schema, 0.0, 0.4, 2.0, 1);
+        TESSERA_CHECK(Near(fade.slide.X(), fade.from, 0.002)); // not corrected at once
+        fade.slide.predictor.Advance(0.05);
+        TESSERA_CHECK(Near(fade.slide.X(), fade.At(0.5), 0.003));
+        fade.slide.predictor.Advance(0.051);
+        TESSERA_CHECK(Near(fade.slide.X(), fade.to, 0.002));
+    }
+    {
+        // Nothing at all is as it was: both zero corrects at once.
+        Fade fade(schema, 0.0, 0.0, 2.0, 1);
+        TESSERA_CHECK(Near(fade.slide.X(), fade.to, 0.002));
+    }
+}
+
+TESSERA_TEST(the_settings_can_change_in_the_middle_of_a_slide) {
+    const ReplicationSchema schema = MakeTestSchema();
+    Fade fade(schema, 0.1, 0.5, 2.0, 2);
+    fade.slide.predictor.Advance(0.05);
+    const PredictionStatus status = fade.slide.predictor.Status();
+    const uint32_t pending = fade.slide.predictor.Pending();
+    const double before = fade.slide.X();
+    TESSERA_CHECK(fade.slide.predictor.SetSettings(0.1, 0.5, 2.0, nullptr));
+    TESSERA_CHECK(Near(fade.slide.X(), before, 1e-9));
+    TESSERA_CHECK(fade.slide.predictor.SetSettings(0.05, 0.05, 2.0, nullptr));
+    double out[4] = {};
+    TESSERA_CHECK(fade.slide.predictor.Displayed(out));
+    TESSERA_CHECK(std::isfinite(out[0]) && out[0] >= fade.from - 1e-9 && out[0] <= fade.to + 1e-9);
+    TESSERA_CHECK(fade.slide.predictor.Status() == status && fade.slide.predictor.Pending() == pending);
+    fade.slide.predictor.Advance(10.0);
+    TESSERA_CHECK(Near(fade.slide.X(), fade.to, 0.002));
+}
+
+TESSERA_TEST(the_angle_slides_with_the_time_of_the_position_error) {
+    const ReplicationSchema schema = MakeTestSchema();
+    {
+        // A position that is 1.0 off (0.3 seconds) and an angle that is 0.3 radians off: the angle takes the
+        // time of the position.
+        Source source(schema);
+        Predictor predictor(schema);
+        TESSERA_CHECK(predictor.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.0), 0.1, 2.0, 0.5), nullptr));
+        TESSERA_CHECK(predictor.Reconcile(1, source.Set(100.0, 0.0, 50.0, 1.0f), 0, kDt));
+        TESSERA_CHECK(predictor.Predict(1, std::vector<uint8_t>{2, 0, 0}, kDt));
+        TESSERA_CHECK(predictor.Reconcile(2, source.Set(102.0, 0.0, 50.0, 1.3f), 1, kDt));
+        const double seconds = ExpectedSeconds(0.1, 0.5, 2.0, predictor.Stats().last_error);
+        TESSERA_CHECK(Near(seconds, 0.3, 0.01));
+        predictor.Advance(seconds / 2.0);
+        double out[4] = {};
+        TESSERA_CHECK(predictor.Displayed(out));
+        TESSERA_CHECK(Near(out[0], 101.5, 0.01) && Near(out[3], 1.15, kAngleStep));
+        predictor.Advance(seconds / 2.0 - 0.02);
+        TESSERA_CHECK(predictor.Displayed(out));
+        TESSERA_CHECK(Circular(out[3], 1.3) > 0.005);
+        predictor.Advance(0.021);
+        TESSERA_CHECK(predictor.Displayed(out));
+        TESSERA_CHECK(Near(out[0], 102.0, 0.002) && Circular(out[3], 1.3) <= kAngleStep);
+    }
+    {
+        // An angle off with the position right: the smoothing time, as quick as a small error.
+        Source source(schema);
+        Predictor predictor(schema);
+        TESSERA_CHECK(predictor.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.0), 0.1, 2.0, 0.5), nullptr));
+        TESSERA_CHECK(predictor.Reconcile(1, source.Set(100.0, 0.0, 50.0, 1.0f), 0, kDt));
+        TESSERA_CHECK(predictor.Predict(1, std::vector<uint8_t>{0, 0, 0}, kDt));
+        TESSERA_CHECK(predictor.Reconcile(2, source.Set(100.0, 0.0, 50.0, 1.3f), 1, kDt));
+        predictor.Advance(0.05);
+        double out[4] = {};
+        TESSERA_CHECK(predictor.Displayed(out));
+        TESSERA_CHECK(Near(out[3], 1.15, kAngleStep));
+        predictor.Advance(0.051);
+        TESSERA_CHECK(predictor.Displayed(out));
+        TESSERA_CHECK(Circular(out[3], 1.3) <= kAngleStep);
+    }
 }
