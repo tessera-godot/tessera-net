@@ -50,6 +50,11 @@ could offer instead. Nothing here is a bug; these are the places where a game ha
     with nothing new is not sent again, and the confirmations wait while the byte budget holds entities back. `silent_ms`
     then grows without the connection being lost. The example counts such inputs in `lost` all the same (it is not a count
     of lost packets). A message of its own for the confirmation would fix it, and costs bytes in every tick.
+18. **Smoothing hides the error of the prediction, it does not remove it.** After a pause of the network the server has followed
+    another path than the client guessed (the inputs that arrived late were used late, or not at all), and the correction that comes
+    is as big as the difference. `smoothing_max_seconds` spreads a big correction over more frames, so there is no big step in one,
+    and the shown head trails what the server says for that long. Only a rule for the inputs that arrive late, on the server, would
+    make the guess better.
 
 ## What it costs
 

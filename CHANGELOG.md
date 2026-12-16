@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Changed
+- The angle of a predicted entity now fades to the corrected value the short way round, in `smoothing_seconds`, like a position,
+  instead of changing at once (a game that does not want it can set `smoothing_seconds` to 0). An integer and an enum still
+  change at once, and an error of the angle alone never makes the shown value jump.
+- The snake client corrects the prediction of your head in 0.15 s for a small error and up to 0.4 s for one as big as the snap
+  distance, and its heading fades the same way. Only the client changed: the server and the schema are the same. The line of
+  `--stats` and `F3` shows `angle_error` in the group of the prediction.
 - The schema of the snake example changed (its hash is new), so a client and a server have to be built from the same commit.
 - The README of the snake example now says that a game against the container on Coolify was played from outside, with two players on
   different networks. It was not measured in a way that can be repeated, and the server has no authentication and no encryption.
@@ -15,6 +21,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   Only the client changed: the server and the schema are the same.
 
 ### Added
+- `smoothing_max_seconds`: the longest a correction of the prediction may take (0 to 5 seconds). It is `PredictionConfig::smoothing_max_seconds`
+  in the core, a third number of `Predictor::SetSettings` and `ClientReplica::SetPredictionSettings` (the calls with two numbers stay,
+  and keep the value), and the property `smoothing_max_seconds` of `TesseraClient`. A correction takes from `smoothing_seconds`, for a
+  position that is right, up to this, for a position that is `snap_distance` off, in proportion. The default, 0, means the same as
+  `smoothing_seconds`, which is how it was.
+- `PredictionStats::last_angle_error` (radians, the shorter way round) and the key `last_angle_error` of `get_prediction_stats()`.
 - The snake client draws the body of your own snake along the path of its head, corrects the prediction of your head more softly,
   keeps the other heads going for up to 300 ms when no state arrives, and chooses their delay from how late the states come. The line of
   `--stats` and `F3` has a new group, `heads`. Only the client changed: the server and the schema are the same.
