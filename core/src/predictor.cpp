@@ -353,6 +353,7 @@ bool Predictor::Reconcile(uint64_t tick, const uint32_t* entity_words, uint32_t 
     // How far what was shown is from the corrected state, over the positions only: an angle or a count is not
     // a distance, and an angle on its own is never a reason to jump.
     double error = 0.0;
+    double angle_error = 0.0;
     if (had_state) {
         double squares = 0.0;
         for (const Slot& slot : slots_) {
@@ -361,12 +362,16 @@ bool Predictor::Reconcile(uint64_t tick, const uint32_t* entity_words, uint32_t 
                     const double gap = shown_[slot.offset + axis] - work_[slot.offset + axis];
                     squares += gap * gap;
                 }
+            } else if (slot.kind == PropertyKind::Angle) {
+                angle_error =
+                    std::max(angle_error, std::fabs(WrapAngle(shown_[slot.offset] - work_[slot.offset])));
             }
         }
         error = std::sqrt(squares);
     }
     ++stats_.reconciliations;
     stats_.last_error = error;
+    stats_.last_angle_error = angle_error;
     slide_blend_ = std::min(1.0, error / config_.snap_distance);
     const bool jump = error > config_.snap_distance;
     if (jump) {

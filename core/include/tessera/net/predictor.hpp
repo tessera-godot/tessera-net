@@ -57,8 +57,11 @@ struct PredictionStats {
     uint64_t snaps = 0;             ///< Corrections that jumped instead of fading.
     uint64_t rule_failures = 0;     ///< Times the rule failed (it is then off).
     uint64_t history_overflows = 0; ///< Times too many inputs waited for a confirmation.
-    double last_error =
-        0.0; ///< The distance between what was shown and the corrected state (positions only).
+    /// The distance between what was shown and the corrected state, over the positions only.
+    double last_error = 0.0;
+    /// How far, around the circle and in radians (0 to pi), the angle that was shown was from the corrected
+    /// one: the biggest of the predicted angles, and 0 when there are none.
+    double last_angle_error = 0.0;
 };
 
 /// What the player's client believes about its own entity before the server has said so: the state after the

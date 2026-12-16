@@ -1220,3 +1220,58 @@ TESSERA_TEST(the_angle_slides_with_the_time_of_the_position_error) {
         TESSERA_CHECK(Circular(out[3], 1.3) <= kAngleStep);
     }
 }
+
+TESSERA_TEST(the_last_angle_error_is_the_short_way_round_in_radians) {
+    const ReplicationSchema schema = MakeTestSchema();
+    const auto correct = [](Predictor& predictor, Source& source, float from, float to) {
+        TESSERA_CHECK(predictor.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.0), 0.1), nullptr));
+        TESSERA_CHECK(predictor.Reconcile(1, source.Set(0.0, 0.0, 0.0, from), 0, kDt));
+        TESSERA_CHECK(predictor.Stats().last_angle_error == 0.0); // nothing was shown before the first state
+        TESSERA_CHECK(predictor.Predict(1, std::vector<uint8_t>{0, 0, 0}, kDt));
+        TESSERA_CHECK(predictor.Reconcile(2, source.Set(0.0, 0.0, 0.0, to), 1, kDt));
+    };
+    Source source(schema);
+    Predictor predictor(schema);
+    // From just under a whole turn to just over zero is 0.18 radians, not 6.1.
+    correct(predictor, source, 6.2f, 0.1f);
+    TESSERA_CHECK(Near(predictor.Stats().last_angle_error, 0.183, kAngleStep));
+    // An angle that is a radian off is not a distance: the error of the positions does not move.
+    correct(predictor, source, 1.0f, 2.0f);
+    TESSERA_CHECK(Near(predictor.Stats().last_angle_error, 1.0, kAngleStep));
+    TESSERA_CHECK(predictor.Stats().last_error < 0.005);
+    correct(predictor, source, 1.0f, 1.2f);
+    TESSERA_CHECK(Near(predictor.Stats().last_angle_error, 0.2, kAngleStep));
+    // Forgetting what was predicted, or configuring again, starts the numbers over.
+    predictor.Reset();
+    TESSERA_CHECK(predictor.Reconcile(3, source.Set(0.0, 0.0, 0.0, 1.0f), 0, kDt));
+    TESSERA_CHECK(predictor.Stats().last_angle_error == 0.0);
+    predictor.Clear();
+    TESSERA_CHECK(predictor.Stats().last_angle_error == 0.0);
+    // The biggest of the angles that are predicted: here only one, and a prediction of positions alone has
+    // none.
+    Predictor positions(schema);
+    TESSERA_CHECK(positions.Configure(Config(MoveXByInput()), nullptr));
+    TESSERA_CHECK(positions.Reconcile(1, source.Set(1.0, 0.0, 0.0, 1.0f), 0, kDt));
+    TESSERA_CHECK(positions.Predict(1, Byte(1), kDt));
+    TESSERA_CHECK(positions.Reconcile(2, source.Set(5.0, 0.0, 0.0, 3.0f), 1, kDt));
+    TESSERA_CHECK(positions.Stats().last_angle_error == 0.0);
+}
+
+TESSERA_TEST(the_stats_keep_the_last_angle_error_until_the_next_reconcile) {
+    const ReplicationSchema schema = MakeTestSchema();
+    Source source(schema);
+    Predictor predictor(schema);
+    TESSERA_CHECK(predictor.Configure(PositionAndAngle(Scaled(0.5, 0.5, 0.0), 0.1), nullptr));
+    TESSERA_CHECK(predictor.Reconcile(1, source.Set(0.0, 0.0, 0.0, 1.0f), 0, kDt));
+    TESSERA_CHECK(predictor.Predict(1, std::vector<uint8_t>{0, 0, 0}, kDt));
+    TESSERA_CHECK(predictor.Reconcile(2, source.Set(0.0, 0.0, 0.0, 1.4f), 1, kDt));
+    const double error = predictor.Stats().last_angle_error;
+    TESSERA_CHECK(Near(error, 0.4, kAngleStep));
+    predictor.Advance(0.05);
+    predictor.Advance(1.0);
+    TESSERA_CHECK(predictor.Stats().last_angle_error == error);
+    // The next state is measured against what is shown, which is by now the corrected angle.
+    TESSERA_CHECK(predictor.Predict(2, std::vector<uint8_t>{0, 0, 0}, kDt));
+    TESSERA_CHECK(predictor.Reconcile(3, source.Set(0.0, 0.0, 0.0, 1.5f), 2, kDt));
+    TESSERA_CHECK(Near(predictor.Stats().last_angle_error, 0.1, kAngleStep));
+}

@@ -108,6 +108,11 @@ bool ClientReplica::SetPredictionSettings(double smoothing_seconds, double snap_
     return predictor_.SetSettings(smoothing_seconds, snap_distance, error);
 }
 
+bool ClientReplica::SetPredictionSettings(double smoothing_seconds, double smoothing_max_seconds,
+                                          double snap_distance, std::string* error) {
+    return predictor_.SetSettings(smoothing_seconds, smoothing_max_seconds, snap_distance, error);
+}
+
 void ClientReplica::ClearPrediction() noexcept {
     predictor_.Clear();
 }

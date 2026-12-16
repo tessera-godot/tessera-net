@@ -104,6 +104,10 @@ public:
     /// Changes the smoothing time and the snap distance of the prediction that is set, without restarting
     /// it. False, changing nothing, outside the ranges of `PredictionConfig` or with no prediction set.
     bool SetPredictionSettings(double smoothing_seconds, double snap_distance, std::string* error = nullptr);
+    /// The same, with the longest time a correction may take (see `PredictionConfig::smoothing_max_seconds`);
+    /// the smoothing time cannot be above it, so to raise both, set the longest first.
+    bool SetPredictionSettings(double smoothing_seconds, double smoothing_max_seconds, double snap_distance,
+                               std::string* error = nullptr);
     /// Stops predicting and forgets the configuration.
     void ClearPrediction() noexcept;
     /// Lets the correction of the prediction slide forward by `seconds`; call it with the time that passed.
