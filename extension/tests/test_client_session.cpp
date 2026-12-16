@@ -1052,6 +1052,50 @@ TESSERA_TEST(session_set_prediction_checks_the_entity_type_and_the_names) {
     TESSERA_CHECK(!p.session.SetPredictionSettings(bad, error) && !error.empty());
 }
 
+TESSERA_TEST(session_sets_the_longest_smoothing_time_with_the_prediction_and_after) {
+    Predicting p(PlayerRule(), {}, false);
+    TESSERA_CHECK(p.ok);
+    std::string error;
+    // The form of two numbers still means "the longest time is the smoothing time".
+    TESSERA_CHECK((PredictionSettings{0.5, 3.0}).smoothing_max_seconds == 0.0);
+    TESSERA_CHECK(
+        p.session.SetPrediction(p.own, {"position"}, PlayerRule(), PredictionSettings{0.5, 3.0}, error));
+    p.session.ClearPrediction();
+    // A longest time that is not allowed refuses the prediction and leaves it off.
+    PredictionSettings below{0.1, 2.0, 0.05}; // under the smoothing time
+    TESSERA_CHECK(!p.session.SetPrediction(p.own, {"position"}, PlayerRule(), below, error) &&
+                  !error.empty());
+    TESSERA_CHECK(p.session.Prediction().status == net::PredictionStatus::Off);
+    error.clear();
+    PredictionSettings above{0.1, 2.0, 6.0}; // over 5 seconds
+    TESSERA_CHECK(!p.session.SetPrediction(p.own, {"position"}, PlayerRule(), above, error) &&
+                  !error.empty());
+    TESSERA_CHECK(p.session.Prediction().status == net::PredictionStatus::Off);
+    PredictionSettings good{0.1, 2.0, 0.5};
+    TESSERA_CHECK(p.session.SetPrediction(p.own, {"position"}, PlayerRule(), good, error));
+    // After it is set, within the same limits.
+    TESSERA_CHECK(p.session.SetPredictionSettings(PredictionSettings{0.2, 3.0, 0.6}, error));
+    error.clear();
+    TESSERA_CHECK(!p.session.SetPredictionSettings(PredictionSettings{0.7, 3.0, 0.6}, error) &&
+                  !error.empty());
+    error.clear();
+    TESSERA_CHECK(!p.session.SetPredictionSettings(PredictionSettings{0.2, 3.0, 5.5}, error) &&
+                  !error.empty());
+    TESSERA_CHECK(p.session.SetPredictionSettings(PredictionSettings{0.7, 3.0, 0.0}, error)); // 0: the same
+}
+
+TESSERA_TEST(session_reports_the_angle_error_of_the_prediction) {
+    Predicting p(PlayerRule());
+    TESSERA_CHECK(p.ok);
+    // The session of the tests has no angle to predict and never turns: the number is there, and it is 0.
+    for (int i = 0; i < 20; ++i) {
+        p.Tick(127, 0);
+    }
+    const net::PredictionStats stats = p.session.Prediction().stats;
+    TESSERA_CHECK(stats.reconciliations > 0);
+    TESSERA_CHECK(std::isfinite(stats.last_angle_error) && stats.last_angle_error >= 0.0);
+}
+
 TESSERA_TEST(session_predicts_with_a_value_rule_and_returns_named_values) {
     Predicting p(PlayerRule());
     TESSERA_CHECK(p.ok);

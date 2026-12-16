@@ -51,6 +51,9 @@ using ValueRule =
 struct PredictionSettings {
     double smoothing_seconds = 0.1;
     double snap_distance = 2.0;
+    /// The longest a correction may take; 0 means the same as `smoothing_seconds` (see
+    /// `net::PredictionConfig::smoothing_max_seconds`).
+    double smoothing_max_seconds = 0.0;
 };
 
 struct PredictionReport {

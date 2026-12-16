@@ -79,6 +79,7 @@ func run_all() -> void:
 	await check_input_round_trip_is_measured()
 	await check_generated_type_constants_match_the_ids_of_the_server()
 	check_prediction_api_outside_a_connection()
+	await check_prediction_smoothing_max_seconds()
 	await check_predicted_value_moves_before_the_server_answers()
 	await check_predicted_value_settles_to_the_servers()
 	await check_a_wrong_rule_is_corrected()
@@ -1013,6 +1014,70 @@ func check_prediction_api_outside_a_connection() -> void:
 	client.snap_distance = 0.0
 	expect(name, client.smoothing_seconds == 0.25 and client.snap_distance == 3.0, "settings outside the range were taken")
 	expect(name, client.get_last_error() != "", "no reason for a setting outside the range")
+	finish(name, before)
+
+# A rule that agrees with the server, except that an input whose first byte is 100 also moves x by half a meter:
+# the server never does, so it is an error of half a meter that appears once the input is confirmed.
+func make_rule_with_a_jump() -> Callable:
+	var base := make_rule()
+	return func(state: Dictionary, input: PackedByteArray, dt: float) -> Dictionary:
+		var result: Dictionary = base.call(state, input, dt)
+		if input.size() >= 2 and input[0] == 100:
+			var position: Vector3 = result["position"]
+			position.x += 0.5
+			result["position"] = position
+		return result
+
+
+func check_prediction_smoothing_max_seconds() -> void:
+	var name := "prediction_smoothing_max_seconds"
+	var before := failures
+	var client := make_player_client()
+	# The names are looked for first, so that a build without them fails this check and does not stop the script.
+	var stats: Dictionary = client.get_prediction_stats()
+	if not expect(name, "smoothing_max_seconds" in client and stats.has("last_angle_error"), "the property or the statistic is missing: %s" % str(stats)):
+		return
+	expect(name, client.smoothing_max_seconds == 0.0, "the default is %s" % str(client.smoothing_max_seconds))
+	expect(name, typeof(stats["last_angle_error"]) == TYPE_FLOAT and stats["last_angle_error"] == 0.0, "last_angle_error without a prediction: %s" % str(stats))
+	client.smoothing_max_seconds = 0.5
+	expect(name, client.smoothing_max_seconds == 0.5 and client.get_last_error() == "", "0.5 was not taken: %s" % client.get_last_error())
+	client.smoothing_max_seconds = 0.05 # under the smoothing time of 0.1
+	expect(name, client.smoothing_max_seconds == 0.5 and client.get_last_error() != "", "a longest time under the smoothing time was taken")
+	client.smoothing_max_seconds = 6.0
+	expect(name, client.smoothing_max_seconds == 0.5 and client.get_last_error() != "", "a longest time over 5 seconds was taken")
+	client.smoothing_seconds = 0.6 # over the longest time
+	expect(name, client.smoothing_seconds == 0.1 and client.get_last_error() != "", "a smoothing time over the longest time was taken")
+	client.smoothing_max_seconds = 0.0 # 0 is "the same as the smoothing time"
+	expect(name, client.smoothing_max_seconds == 0.0 and client.get_last_error() == "", "0 was not taken: %s" % client.get_last_error())
+	client.smoothing_seconds = 0.6
+	expect(name, client.smoothing_seconds == 0.6 and client.get_last_error() == "", "0.6 was not taken: %s" % client.get_last_error())
+	# With the prediction running, against the server: the longest time is the one that takes effect.
+	client = await join_as_player()
+	if client == null:
+		fail(name, "could not join the player server")
+		return
+	var own := find_own_entity(client)
+	client.smoothing_seconds = 0.0
+	client.smoothing_max_seconds = 4.0
+	expect(name, client.smoothing_seconds == 0.0 and client.smoothing_max_seconds == 4.0, "settings before the prediction: %s" % client.get_last_error())
+	if await start_prediction(client, make_rule_with_a_jump(), name):
+		expect(name, client.smoothing_max_seconds == 4.0, "the longest time changed when the prediction started")
+		client.smoothing_seconds = 5.0 # over the longest time, with the prediction running
+		expect(name, client.smoothing_seconds == 0.0 and client.get_last_error() != "", "a smoothing time over the longest time was taken while predicting")
+		client.send_input(PackedByteArray([100, 0]))
+		await drive_per_tick([client], [PackedByteArray([0, 0])], 0.4)
+		# Half a meter off takes 4 x 0.5 / 2 = 1 second to fade: not over yet. Without the longest time it would be.
+		var shown: Vector3 = client.get_predicted_property(own, "position")
+		var server: Vector3 = client.get_property(own, "position")
+		expect(name, shown.distance_to(server) > 0.1, "the correction was already over: shown %s, server %s" % [str(shown), str(server)])
+		await drive_per_tick([client], [PackedByteArray([0, 0])], 1.3)
+		shown = client.get_predicted_property(own, "position")
+		server = client.get_property(own, "position")
+		expect(name, shown.distance_to(server) <= 0.02, "shown %s, server %s" % [str(shown), str(server)])
+		stats = client.get_prediction_stats()
+		expect(name, stats["last_angle_error"] >= 0.0 and stats["last_angle_error"] < 3.2, "last_angle_error: %s" % str(stats))
+		expect(name, stats["snaps"] == 0, "stats: %s" % str(stats))
+	client.disconnect_from_server()
 	finish(name, before)
 
 
