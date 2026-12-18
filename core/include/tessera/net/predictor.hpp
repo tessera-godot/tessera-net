@@ -81,12 +81,13 @@ public:
     bool Configure(const PredictionConfig& config, std::string* error);
 
     /// Changes how a correction is shown, keeping everything else (the state, the history, a slide in
-    /// progress). The same ranges as in `PredictionConfig`; returns false, changing nothing, outside them or
-    /// when nothing is configured.
+    /// progress: the part of it that is left stays the same, so a longer time does not bring back what has
+    /// already faded). The same ranges as in `PredictionConfig`; returns false, changing nothing, outside them
+    /// or when nothing is configured.
     bool SetSettings(double smoothing_seconds, double smoothing_max_seconds, double snap_distance,
                      std::string* error);
     /// The same, keeping the longest time that is set. A smoothing time above it is refused: to raise both,
-    /// set the longest time first.
+    /// set the longest time first, and to lower both, set the shorter first.
     bool SetSettings(double smoothing_seconds, double snap_distance, std::string* error);
 
     /// Forgets the configuration and everything predicted.

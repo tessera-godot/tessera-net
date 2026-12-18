@@ -152,9 +152,13 @@ bool Predictor::SetSettings(double smoothing_seconds, double smoothing_max_secon
     if (!ValidSettings(smoothing_seconds, smoothing_max_seconds, snap_distance, error)) {
         return false;
     }
+    // The part of the last correction that is left stays the same under the new times: a slide that is over
+    // stays over (the old value does not come back), and one that is going on goes on from what is shown.
+    const double left = SlideLeft();
     config_.smoothing_seconds = smoothing_seconds;
     config_.smoothing_max_seconds = smoothing_max_seconds;
     config_.snap_distance = snap_distance;
+    elapsed_ = (1.0 - left) * SlideSeconds();
     return true;
 }
 

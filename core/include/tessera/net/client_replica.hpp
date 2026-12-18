@@ -105,7 +105,8 @@ public:
     /// it. False, changing nothing, outside the ranges of `PredictionConfig` or with no prediction set.
     bool SetPredictionSettings(double smoothing_seconds, double snap_distance, std::string* error = nullptr);
     /// The same, with the longest time a correction may take (see `PredictionConfig::smoothing_max_seconds`);
-    /// the smoothing time cannot be above it, so to raise both, set the longest first.
+    /// the smoothing time cannot be above it, and the longest cannot be below it (0 means the same): to raise
+    /// both, set the longest first, and to lower both, set the shorter first.
     bool SetPredictionSettings(double smoothing_seconds, double smoothing_max_seconds, double snap_distance,
                                std::string* error = nullptr);
     /// Stops predicting and forgets the configuration.
