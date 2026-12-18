@@ -9,11 +9,12 @@ extends Node2D
 
 const DEFAULT_HOST := "127.0.0.1"
 const DEFAULT_PORT := 7777
-# The server runs at 30 ticks a second. The bodies and the rest, but not your own head and the heads of the others, are
-# shown this many ticks behind the newest state, so that there are states to move between: 4 ticks is about 133 ms. That
-# covers a pause or jitter of the network of up to about 100 ms. The heads of the others have a delay of their own
-# (see settle_heads), and their bodies are moved to follow them.
-const INTERPOLATION_DELAY_TICKS := 4
+# The server runs at 30 ticks a second. The bodies and the rest, but not your own head, are shown a few ticks behind the
+# newest state, so that there are states to move between. The framework chooses how many, from how late the states come:
+# from 2 ticks (about 66 ms) when the network is calm up to 8 (about 266 ms) when it is not. The heads of the others follow
+# the same delay (see settle_heads), and their bodies are moved to follow them.
+const INTERPOLATION_MIN_DELAY_TICKS := 2
+const INTERPOLATION_MAX_DELAY_TICKS := 8
 const INTERPOLATION_SNAP_DISTANCE := 2.5
 # How long a correction of the prediction of your own head takes to fade (seconds): OWN_CORRECTION_SECONDS for a small
 # error, up to OWN_CORRECTION_MAX_SECONDS for one as big as the snap distance, in proportion (what the network leaves
@@ -42,7 +43,6 @@ var own_trail := BodyTrail.new()  # the path of the head of your snake as it is 
 # "shown", "shown_heading", "raw" (null before the first), "tick", "own"}
 var heads := {}
 var playout := Playout.new()  # the clock that the heads of the others are shown by
-var tuner := DelayTuner.new()  # the delay that the clock keeps, from how late the states come
 var head_ids := {}  # the ids of the heads that are known, so that each frame does not go through all of the entities
 var body_shift := {}  # owner_id -> how far the head of that snake is shown from the head that the framework smooths, which its body goes with
 var max_extrapolation_ms := MAX_EXTRAPOLATION_MS
@@ -86,7 +86,7 @@ func _ready() -> void:
 	# describe the entities in the same way (the hash tells when they do not).
 	client.schema = SnakeSchema.create()
 	# Before connecting is fine: the setting stays through a reconnection.
-	if client.set_interpolation(INTERPOLATION_DELAY_TICKS, INTERPOLATION_SNAP_DISTANCE) != OK:
+	if client.set_interpolation(INTERPOLATION_MIN_DELAY_TICKS, INTERPOLATION_SNAP_DISTANCE, INTERPOLATION_MAX_DELAY_TICKS) != OK:
 		push_warning("No interpolation: " + client.get_last_error())
 	apply_correction_settings()
 	client.entity_appeared.connect(_on_entity_appeared)
@@ -355,6 +355,12 @@ func observe_head(id: int, position: Vector2, heading: float, framework_position
 	_pending.append({"id": id, "n": n, "position": position, "heading": heading})
 
 
+# The delay that the framework keeps for the others now, which the clock of the heads aims at too. Before there is a
+# connection it has nothing to say, and the shortest counts.
+func head_delay_ticks() -> int:
+	return maxi(int(client.get_interpolation_stats().get("delay_target_ticks", 0)), INTERPOLATION_MIN_DELAY_TICKS)
+
+
 # A frame of the heads. The states that arrived since the last one count as one arrival, and the ticks that went by
 # are the least that any of the heads says (a head that was left out of a tick says more than the others, and the least is
 # what the clock of the server went through for sure). Then the clock goes on, and every head of another snake is
@@ -367,7 +373,7 @@ func settle_heads(now_ms: int, delta: float) -> void:
 		if state["n"] > 0:
 			advance = state["n"] if advance == 0 else mini(advance, state["n"])
 	# No head says how many ticks went by (they jumped, or a new head came back alone): the clock goes on from the time that
-	# passed, and what the delay has learnt is forgotten, because this is a break in the timeline, not a late state.
+	# passed: this is a break in the timeline, not a late state.
 	var broken := not _pending.is_empty() and advance == 0
 	if broken:
 		advance = 1 if _last_arrival_ms < 0 else maxi(1, roundi(float(now_ms - _last_arrival_ms) * SnakeLogic.TICK_RATE / 1000.0))
@@ -385,11 +391,7 @@ func settle_heads(now_ms: int, delta: float) -> void:
 	_pending.clear()
 	if advance > 0:
 		playout.on_arrival(head_tick)
-		if broken:
-			tuner.restart()
-		else:
-			tuner.arrived(now_ms, head_tick, advance)
-		playout.set_delay(float(tuner.target_delay_ticks()))
+		playout.set_delay(float(head_delay_ticks()))
 	playout.max_extrapolation_ticks = float(max_extrapolation_ms) * SnakeLogic.TICK_RATE / 1000.0
 	playout.advance(delta)
 	if not playout.is_running():
@@ -549,7 +551,6 @@ func _forget_entities() -> void:
 	head_tick = 0
 	_last_arrival_ms = -1
 	playout.reset()
-	tuner = DelayTuner.new()
 	inputs_lost = 0
 	if state != SnakeLogic.State.MENU:
 		state = SnakeLogic.State.CONNECTING
@@ -651,5 +652,5 @@ func stats_text() -> String:
 		"name": shown_name, "fps": Engine.get_frames_per_second(),
 		"ping": ping_group(),
 		"smoothing": client.get_interpolation_stats(), "prediction": client.get_prediction_stats(),
-		"playout": {"target": tuner.target_delay_ticks(), "shown": playout.lag_ticks(), "extrapolating": playout.extrapolating_ticks(),
+		"playout": {"target": head_delay_ticks(), "lateness": float(client.get_interpolation_stats().get("lateness_ms", 0.0)), "shown": playout.lag_ticks(), "extrapolating": playout.extrapolating_ticks(),
 			"stalls": playout.stalls, "rewinds": playout.rewinds}})
