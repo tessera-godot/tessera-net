@@ -762,3 +762,28 @@ TESSERA_TEST(set_interpolation_refuses_a_longest_delay_below_the_delay_with_a_re
     PauseAndRush(s);
     TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == 10);
 }
+
+// At 60 ticks a second the margin of 20 ms is 1.2 ticks, which rounds up to 2: more than a delay of 1. So a
+// buffer taken in as a sample of the network would raise the delay at once, and the states put back when the
+// delay is set again must not be one.
+TESSERA_TEST(setting_the_delay_again_while_connected_starts_the_measuring_as_the_first_time_did) {
+    Scene s(1, false);
+    ClientReplica& c = s.h.client;
+    s.h.Step();
+    s.h.Accept(3, 1000, 32, 60);
+    s.h.Step();
+    s.Show();
+    InterpolationConfig config;
+    config.delay_ticks = 1;
+    config.max_delay_ticks = 8;
+    TESSERA_CHECK(c.SetInterpolation(config));
+    const uint32_t first_delay = c.InterpolationInfo().delay_target_ticks;
+    const uint64_t first_changes = c.InterpolationInfo().delay_changes;
+    TESSERA_CHECK(first_delay == 1 && first_changes == 0);
+    for (int again = 0; again < 3; ++again) {
+        TESSERA_CHECK(c.SetInterpolation(config));
+        TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == first_delay);
+        TESSERA_CHECK(c.InterpolationInfo().delay_changes == first_changes);
+        TESSERA_CHECK(c.InterpolationInfo().lateness_ms == 0.0);
+    }
+}

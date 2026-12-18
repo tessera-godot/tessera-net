@@ -55,8 +55,9 @@ struct ClientHarness {
         Send(Channel::ReliableOrdered, bytes);
     }
 
-    void Accept(uint32_t connection_id = 3, uint32_t max_visible = 1000, uint32_t baseline_age = 32) {
-        SendHello(ServerHello{true, RejectReason::None, kProtocolVersion, connection_id, 30, max_visible,
+    void Accept(uint32_t connection_id = 3, uint32_t max_visible = 1000, uint32_t baseline_age = 32,
+                uint32_t tick_rate = 30) {
+        SendHello(ServerHello{true, RejectReason::None, kProtocolVersion, connection_id, tick_rate, max_visible,
                               baseline_age});
     }
 
