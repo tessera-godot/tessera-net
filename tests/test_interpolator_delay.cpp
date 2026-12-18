@@ -499,3 +499,128 @@ TESSERA_TEST(taking_in_a_buffer_and_a_state_and_showing_a_frame_allocate_nothing
     }
     TESSERA_CHECK(highest > 2);
 }
+
+TESSERA_TEST(clear_forgets_the_tick_rate_and_the_highest_rate_is_taken) {
+    Rig rig(2, 8);
+    TESSERA_CHECK(rig.interpolator.TickRate() == 30);
+    rig.interpolator.Clear();
+    TESSERA_CHECK(rig.interpolator.TickRate() == 0);
+    TESSERA_CHECK(!rig.interpolator.Enabled());
+    // Set up again without giving a rate: nothing is measured, the old rate did not survive.
+    InterpolationConfig config;
+    config.delay_ticks = 2;
+    config.max_delay_ticks = 8;
+    TESSERA_CHECK(rig.interpolator.Configure(config, nullptr));
+    TESSERA_CHECK(rig.interpolator.TickRate() == 0);
+    rig.interpolator.Reset(8);
+    rig.Regular(60);
+    rig.Pause(9.0);
+    rig.Burst(9);
+    TESSERA_CHECK(rig.Delay() == 2 && rig.Stats().delay_changes == 0);
+
+    rig.interpolator.SetTickRate(Interpolator::kMaxTickRate);
+    TESSERA_CHECK(rig.interpolator.TickRate() == Interpolator::kMaxTickRate);
+    rig.Regular(2000);
+    rig.Pause(40.0);
+    rig.Burst(2);
+    TESSERA_CHECK(rig.Delay() > 2); // it measures at the highest rate
+}
+
+namespace {
+
+// What a brute-force reading of every arrival of the last `span` ticks says, for the windows to be held
+// against: nothing is dropped, nothing is a queue.
+struct Oracle {
+    struct Entry {
+        double at;
+        double transit;
+    };
+    std::vector<Entry> all;
+
+    void Add(double at, double transit) {
+        all.push_back({at, transit});
+    }
+    double Min(double now, double span) const {
+        double low = std::numeric_limits<double>::infinity();
+        for (const Entry& e : all) {
+            if (e.at >= now - span) {
+                low = std::min(low, e.transit);
+            }
+        }
+        return low;
+    }
+    double Max(double now, double span) const {
+        double high = -std::numeric_limits<double>::infinity();
+        for (const Entry& e : all) {
+            if (e.at >= now - span) {
+                high = std::max(high, e.transit);
+            }
+        }
+        return high;
+    }
+};
+
+} // namespace
+
+// Buffers that are kept for the minimum of the last 10 seconds come to more than a tick of time when they
+// arrive late and out of order. The window has room for 64 more than one a tick, and a rate of 10 with 131
+// buffers in 10 seconds uses 32 of them: with less room the oldest would be lost and the floor would be wrong.
+TESSERA_TEST(the_floor_window_keeps_every_buffer_up_to_its_slack) {
+    ReplicationSchema schema = MakeTestSchema();
+    Interpolator interpolator(schema);
+    InterpolationConfig config;
+    config.delay_ticks = 1;
+    config.max_delay_ticks = 30;
+    interpolator.Configure(config, nullptr);
+    interpolator.Reset(8);
+    interpolator.SetTickRate(10);
+    // Older and older ticks, so that each buffer is later than the last: the minimum keeps all of them.
+    const double step = 100.0 / 131.0;
+    Oracle oracle;
+    double arrival = 0.0;
+    uint64_t tick = 1000000;
+    bool matched = true;
+    for (int i = 0; i < 400; ++i) {
+        interpolator.Advance(step);
+        arrival += step;
+        interpolator.OnBuffer(--tick);
+        const double transit = arrival - static_cast<double>(tick);
+        oracle.Add(arrival, transit);
+        const double lateness = (transit - oracle.Min(arrival, 100.0)) * 1000.0 / 10.0;
+        matched = matched && Near(interpolator.Stats().lateness_ms, lateness, 1e-6);
+    }
+    TESSERA_CHECK(matched);
+}
+
+// The same for the maximum of the last second: a stream that sends ticks a little faster than time goes keeps
+// each buffer less late than the one before, and the maximum keeps all of them. At 100 a second, 115 buffers
+// in a second use 15 of the 64 extra places.
+TESSERA_TEST(the_peak_window_keeps_every_buffer_up_to_its_slack) {
+    ReplicationSchema schema = MakeTestSchema();
+    Interpolator interpolator(schema);
+    InterpolationConfig config;
+    config.delay_ticks = 1;
+    config.max_delay_ticks = 30;
+    interpolator.Configure(config, nullptr);
+    interpolator.Reset(8);
+    interpolator.SetTickRate(100);
+    const double step = 100.0 / 115.0;
+    Oracle oracle;
+    double arrival = 0.0;
+    uint64_t tick = 1000;
+    bool matched = true;
+    bool rose = false;
+    for (int i = 0; i < 400; ++i) {
+        interpolator.Advance(step);
+        arrival += step;
+        interpolator.OnBuffer(++tick);
+        oracle.Add(arrival, arrival - static_cast<double>(tick));
+        const double floor = oracle.Min(arrival, 1000.0);
+        const double wanted = std::ceil(oracle.Max(arrival, 100.0) - floor + 0.02 * 100.0 - 1e-9);
+        const uint32_t expected = static_cast<uint32_t>(std::min(std::max(wanted, 1.0), 30.0));
+        matched = matched && interpolator.DelayTicks() == expected;
+        rose = rose || expected > 10;
+    }
+    TESSERA_CHECK(rose); // the stream is one that asks for a long delay
+    TESSERA_CHECK(matched);
+}
