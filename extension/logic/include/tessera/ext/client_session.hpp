@@ -69,6 +69,7 @@ struct InterpolationReport {
     bool configured = false; ///< `SetInterpolation` was called (and not undone).
     bool running = false;    ///< Connected, and a state buffer has arrived since.
     uint32_t delay_ticks = 0;
+    uint32_t max_delay_ticks = 0; ///< The longest delay it may choose; 0 when the delay is fixed.
     double snap_distance = 0.0;
     net::InterpolationStats stats;
     double lag_ticks = 0.0; ///< The newest tick applied minus the tick being shown.
@@ -166,9 +167,12 @@ public:
     /// server (see `net::Interpolator`): `delay_ticks` (0 to 30) is how far behind the newest state, and
     /// `snap_distance` (above 0, in world units) how far apart two states may be and still be blended. It
     /// works with or without a connection, and the settings stay through a disconnect and a new `Connect`.
-    /// Returns false, with the reason in `error`, for a value out of range. The clock advances with
-    /// `Advance`.
-    bool SetInterpolation(uint32_t delay_ticks, double snap_distance, std::string& error);
+    /// `max_delay_ticks`, 0 or from `delay_ticks` up to 30, lets the delay follow how late the states arrive,
+    /// between `delay_ticks` and `max_delay_ticks` (0 keeps it fixed); the others are then shown further in
+    /// the past when the network is bad. Returns false, with the reason in `error`, for a value out of range.
+    /// The clock advances with `Advance`.
+    bool SetInterpolation(uint32_t delay_ticks, double snap_distance, std::string& error,
+                          uint32_t max_delay_ticks = 0);
     /// Stops interpolating and forgets the settings. Harmless in any state.
     void ClearInterpolation() noexcept;
     /// The value to show for a property of an entity that moves by itself. For the predicted entity (a

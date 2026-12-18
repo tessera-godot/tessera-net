@@ -535,10 +535,17 @@ std::optional<Value> ClientSession::PredictedProperty(uint64_t entity, std::stri
     return Property(entity, name);
 }
 
-bool ClientSession::SetInterpolation(uint32_t delay_ticks, double snap_distance, std::string& error) {
+bool ClientSession::SetInterpolation(uint32_t delay_ticks, double snap_distance, std::string& error,
+                                     uint32_t max_delay_ticks) {
     try {
         if (delay_ticks > net::Interpolator::kMaxDelayTicks) {
             error = "delay_ticks must be from 0 to " + std::to_string(net::Interpolator::kMaxDelayTicks);
+            return false;
+        }
+        if (max_delay_ticks != 0 &&
+            (max_delay_ticks < delay_ticks || max_delay_ticks > net::Interpolator::kMaxDelayTicks)) {
+            error = "max_delay_ticks must be 0 or from delay_ticks to " +
+                    std::to_string(net::Interpolator::kMaxDelayTicks);
             return false;
         }
         if (!std::isfinite(snap_distance) || snap_distance <= 0.0) {
@@ -548,6 +555,7 @@ bool ClientSession::SetInterpolation(uint32_t delay_ticks, double snap_distance,
         net::InterpolationConfig config;
         config.delay_ticks = delay_ticks;
         config.snap_distance = snap_distance;
+        config.max_delay_ticks = max_delay_ticks;
         if (replica_ && !replica_->SetInterpolation(config, &error)) {
             return false;
         }
@@ -624,7 +632,11 @@ InterpolationReport ClientSession::Interpolation() const {
     InterpolationReport report;
     report.configured = interpolation_set_;
     report.delay_ticks = interpolation_.delay_ticks;
+    report.max_delay_ticks = interpolation_.max_delay_ticks;
     report.snap_distance = interpolation_.snap_distance;
+    if (interpolation_set_) {
+        report.stats.delay_target_ticks = interpolation_.delay_ticks; // until a connection says otherwise
+    }
     if (replica_ && interpolation_set_) {
         report.running = replica_->Interpolating();
         report.stats = replica_->InterpolationInfo();

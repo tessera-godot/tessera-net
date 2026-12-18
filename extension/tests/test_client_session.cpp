@@ -1414,6 +1414,7 @@ struct Pair {
     ClientSession b{world.Factory()};
     uint64_t a_entity = 0;
     uint64_t b_entity = 0;
+    double first_lateness = 0.0; // what the watcher measured on the first state after a pause
     bool ok = false;
 
     Pair() {
@@ -1463,6 +1464,28 @@ TESSERA_TEST(session_set_interpolation_refuses_bad_values_with_a_reason) {
     TESSERA_CHECK(session.SetInterpolation(30, 1000.0, error));
 }
 
+TESSERA_TEST(session_set_interpolation_checks_the_longest_delay) {
+    ClientSession session(NoTransport());
+    std::string error;
+    TESSERA_CHECK(!session.SetInterpolation(2, 2.5, error, 1) && Contains(error, "max_delay_ticks"));
+    error.clear();
+    TESSERA_CHECK(!session.SetInterpolation(2, 2.5, error, 31) && Contains(error, "max_delay_ticks"));
+    error.clear();
+    TESSERA_CHECK(!session.SetInterpolation(2, 2.5, error, static_cast<uint32_t>(-1)) &&
+                  Contains(error, "max_delay_ticks"));
+    TESSERA_CHECK(!session.Interpolation().configured);
+    for (const uint32_t longest : {0u, 2u, 30u}) {
+        TESSERA_CHECK(session.SetInterpolation(2, 2.5, error, longest));
+        TESSERA_CHECK(session.Interpolation().max_delay_ticks == longest);
+    }
+    TESSERA_CHECK(session.SetInterpolation(2, 2.5, error)); // the form with three arguments
+    TESSERA_CHECK(session.Interpolation().max_delay_ticks == 0);
+    TESSERA_CHECK(session.SetInterpolation(2, 2.5, error, 8));
+    TESSERA_CHECK(session.Interpolation().max_delay_ticks == 8 && session.Interpolation().delay_ticks == 2);
+    TESSERA_CHECK(session.Interpolation().stats.delay_target_ticks ==
+                  2); // before any connection: the shortest
+}
+
 TESSERA_TEST(session_interpolation_can_be_set_before_connecting_and_survives_a_reconnect) {
     server::example::ExampleGame game(0, false, true);
     World world(game);
@@ -1494,6 +1517,82 @@ TESSERA_TEST(session_interpolation_can_be_set_before_connecting_and_survives_a_r
     session.Disconnect();
     TESSERA_CHECK(session.Connect(PlayersSchema(), "x", 1, error)); // forgotten: it does not come back
     TESSERA_CHECK(!session.Interpolation().configured);
+}
+
+namespace {
+
+// The watcher of a pair lets `seconds` pass with nothing arriving, then the server's ticks come all at once:
+// the first state after the pause is late by the length of the pause, less its own tick.
+void PauseAndRush(Pair& p, double seconds, int ticks) {
+    p.b.Advance(seconds);
+    for (int i = 0; i < ticks; ++i) {
+        const uint8_t bytes[2] = {127, 0};
+        p.a.SendInput(bytes);
+        StepBoth(p.world, p.a, p.b);
+        if (i == 0) {
+            p.first_lateness = p.b.Interpolation().stats.lateness_ms;
+        }
+    }
+}
+
+} // namespace
+
+TESSERA_TEST(session_keeps_the_longest_delay_through_a_reconnect_and_starts_again_from_the_smallest) {
+    Pair p;
+    TESSERA_CHECK(p.ok);
+    std::string error;
+    TESSERA_CHECK(p.b.SetInterpolation(2, 2.5, error, 8));
+    for (int i = 0; i < 60; ++i) {
+        p.Tick(127, 0);
+    }
+    TESSERA_CHECK(p.b.Interpolation().stats.delay_target_ticks == 2);
+    PauseAndRush(p, 0.10, 10);
+    TESSERA_CHECK(p.b.Interpolation().stats.delay_target_ticks > 2);
+
+    p.b.Disconnect();
+    TESSERA_CHECK(p.b.Interpolation().configured && p.b.Interpolation().max_delay_ticks == 8);
+    TESSERA_CHECK(p.b.Connect(PlayersSchema(), "b", 2, error));
+    bool back = false;
+    for (int i = 0; i < 200 && !back; ++i) {
+        StepBoth(p.world, p.a, p.b);
+        p.b.Advance(0.01); // one tick of time for each tick of the world
+        back = p.b.Entities().size() == 2;
+    }
+    TESSERA_CHECK(back);
+    for (int i = 0; i < 20; ++i) {
+        p.Tick(127, 0);
+    }
+    TESSERA_CHECK(p.b.Interpolation().max_delay_ticks == 8);
+    TESSERA_CHECK(p.b.Interpolation().stats.delay_target_ticks == 2);
+    PauseAndRush(p, 0.10, 10); // and it learns again on the new connection
+    TESSERA_CHECK(p.b.Interpolation().stats.delay_target_ticks > 2);
+}
+
+TESSERA_TEST(session_reports_the_delay_and_the_lateness) {
+    Pair p;
+    TESSERA_CHECK(p.ok);
+    std::string error;
+    TESSERA_CHECK(p.b.SetInterpolation(2, 2.5, error, 12));
+    for (int i = 0; i < 60; ++i) {
+        p.Tick(127, 0);
+    }
+    TESSERA_CHECK(p.b.Interpolation().stats.delay_target_ticks == 2);
+    TESSERA_CHECK(std::fabs(p.b.Interpolation().stats.lateness_ms) < 1e-6);
+    PauseAndRush(p, 0.09, 10); // 100 ticks a second: the first state is 9 ticks, 90 ms, late
+    TESSERA_CHECK(std::fabs(p.first_lateness - 90.0) < 1.0);
+    TESSERA_CHECK(p.b.Interpolation().stats.delay_target_ticks == 11); // 9 ticks and the margin of 2
+    TESSERA_CHECK(p.b.Interpolation().stats.delay_changes == 1);
+
+    // Without a longest delay nothing is measured.
+    Pair fixed;
+    TESSERA_CHECK(fixed.ok);
+    TESSERA_CHECK(fixed.b.SetInterpolation(2, 2.5, error));
+    for (int i = 0; i < 60; ++i) {
+        fixed.Tick(127, 0);
+    }
+    PauseAndRush(fixed, 0.09, 10);
+    TESSERA_CHECK(fixed.b.Interpolation().stats.delay_target_ticks == 2);
+    TESSERA_CHECK(fixed.b.Interpolation().stats.lateness_ms == 0.0);
 }
 
 TESSERA_TEST(session_interpolated_value_before_set_interpolation_is_the_latest_value) {

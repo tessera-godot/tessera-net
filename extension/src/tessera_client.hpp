@@ -95,12 +95,19 @@ public:
     // snap_distance apart (a teleport), or more than 8 ticks apart (a long silence), are not blended: the
     // entity stays and moves to the new one at its tick. Set it before connecting or later; it stays through
     // a reconnection. Returns OK, or ERR_INVALID_PARAMETER with the reason in get_last_error() for a delay
-    // outside 0 to 30 or a snap_distance that is not above 0. With no arguments it sets the defaults, 2 ticks
-    // and 2.5. The time moves with poll(), by the time that passed since the last call (at most a quarter of
-    // a second).
+    // outside 0 to 30, a snap_distance that is not above 0 or a max_delay_ticks that is neither 0 nor from
+    // delay_ticks to 30. With no arguments it sets the defaults, 2 ticks, 2.5 and a fixed delay. The time
+    // moves with poll(), by the time that passed since the last call (at most a quarter of a second).
+    //
+    // With max_delay_ticks above 0 the delay is not fixed: it follows how late the states arrive, between
+    // delay_ticks (the shortest) and max_delay_ticks (the longest). It goes up at once when states come late,
+    // waits 2 seconds, and comes down a tick a second. The price is that the other entities are shown further
+    // in the past while the network is bad; get_interpolation_stats() says what the delay is now
+    // (delay_target_ticks) and how late the last state was (lateness_ms), so the game can show it if it
+    // wants.
     //
     // None of these calls is refused inside a prediction rule: they do not call back into the game.
-    int set_interpolation(int delay_ticks, double snap_distance);
+    int set_interpolation(int delay_ticks, double snap_distance, int max_delay_ticks);
     // Stops interpolating and forgets the settings. Harmless in any state.
     void clear_interpolation();
     // The value to show for a property of an entity: for the entity that is predicted (see set_prediction),
@@ -109,9 +116,11 @@ public:
     Variant get_interpolated_property(int64_t entity, const String& name) const;
     // True once interpolation is set and a state buffer has arrived since the connection.
     bool is_interpolating() const;
-    // The state ("off", "waiting" or "running"), the settings (delay_ticks, snap_distance) and the counts:
-    // states, states_ignored, gap_holds, snaps, stalls and resyncs, and lag_ticks, how far behind the newest
-    // tick the time shown is.
+    // The state ("off", "waiting" or "running"), the settings (delay_ticks, max_delay_ticks, snap_distance)
+    // and the counts: states, states_ignored, gap_holds, snaps, stalls and resyncs, and lag_ticks, how far
+    // behind the newest tick the time shown is. And what the delay is doing: delay_target_ticks, the delay in
+    // force now; lateness_ms, how much later than the fastest of the last 10 seconds the last state arrived
+    // (0 unless max_delay_ticks is above 0); and delay_changes, how many times the delay went up or down.
     Dictionary get_interpolation_stats() const;
 
     // The newest input the server has said it used: the number send_input() returned for it, or 0 when there

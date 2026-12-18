@@ -420,13 +420,14 @@ double TesseraClient::get_snap_distance() const {
     return snap_distance_;
 }
 
-int TesseraClient::set_interpolation(int delay_ticks, double snap_distance) {
+int TesseraClient::set_interpolation(int delay_ticks, double snap_distance, int max_delay_ticks) {
     last_error_ = String();
     std::string error;
     try {
         // A negative delay becomes a number far above the limit, which the session refuses.
         const uint32_t delay = delay_ticks < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>(delay_ticks);
-        if (!session_.SetInterpolation(delay, snap_distance, error)) {
+        const uint32_t longest = max_delay_ticks < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>(max_delay_ticks);
+        if (!session_.SetInterpolation(delay, snap_distance, error, longest)) {
             last_error_ = ToGodot(error);
             return ERR_INVALID_PARAMETER;
         }
@@ -461,6 +462,7 @@ Dictionary TesseraClient::get_interpolation_stats() const {
         const ext::InterpolationReport report = session_.Interpolation();
         result["state"] = String(!report.configured ? "off" : (report.running ? "running" : "waiting"));
         result["delay_ticks"] = static_cast<int64_t>(report.delay_ticks);
+        result["max_delay_ticks"] = static_cast<int64_t>(report.max_delay_ticks);
         result["snap_distance"] = report.snap_distance;
         result["states"] = static_cast<int64_t>(report.stats.states);
         result["states_ignored"] = static_cast<int64_t>(report.stats.states_ignored);
@@ -469,6 +471,9 @@ Dictionary TesseraClient::get_interpolation_stats() const {
         result["stalls"] = static_cast<int64_t>(report.stats.stalls);
         result["resyncs"] = static_cast<int64_t>(report.stats.resyncs);
         result["lag_ticks"] = report.lag_ticks;
+        result["delay_target_ticks"] = static_cast<int64_t>(report.stats.delay_target_ticks);
+        result["lateness_ms"] = report.stats.lateness_ms;
+        result["delay_changes"] = static_cast<int64_t>(report.stats.delay_changes);
     } catch (const std::exception&) {
     }
     return result;
@@ -609,8 +614,8 @@ void TesseraClient::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_smoothing_max_seconds"), &TesseraClient::get_smoothing_max_seconds);
     ClassDB::bind_method(D_METHOD("set_snap_distance", "distance"), &TesseraClient::set_snap_distance);
     ClassDB::bind_method(D_METHOD("get_snap_distance"), &TesseraClient::get_snap_distance);
-    ClassDB::bind_method(D_METHOD("set_interpolation", "delay_ticks", "snap_distance"),
-                         &TesseraClient::set_interpolation, DEFVAL(2), DEFVAL(2.5));
+    ClassDB::bind_method(D_METHOD("set_interpolation", "delay_ticks", "snap_distance", "max_delay_ticks"),
+                         &TesseraClient::set_interpolation, DEFVAL(2), DEFVAL(2.5), DEFVAL(0));
     ClassDB::bind_method(D_METHOD("clear_interpolation"), &TesseraClient::clear_interpolation);
     ClassDB::bind_method(D_METHOD("get_interpolated_property", "id", "name"),
                          &TesseraClient::get_interpolated_property);

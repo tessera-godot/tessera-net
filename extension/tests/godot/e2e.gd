@@ -89,6 +89,7 @@ func run_all() -> void:
 	await check_two_clients_predict_independently()
 	await check_the_same_client_connects_again_and_again()
 	check_interpolation_api_outside_a_connection()
+	await check_adaptive_interpolation()
 	await check_interpolated_value_is_between_received_values_and_does_not_jump()
 	await check_get_property_still_gives_the_latest_value_and_interpolation_lags_it()
 	await check_interpolation_converges_after_the_entity_stops()
@@ -1360,6 +1361,47 @@ func check_interpolation_api_outside_a_connection() -> void:
 	expect(name, client.set_interpolation() == OK, "set_interpolation() failed: " + client.get_last_error())
 	var stats: Dictionary = client.get_interpolation_stats()
 	expect(name, stats["delay_ticks"] == 2 and stats["snap_distance"] == 2.5, "defaults: %s" % str(stats))
+	finish(name, before)
+
+
+func check_adaptive_interpolation() -> void:
+	var name := "adaptive_interpolation"
+	var before := failures
+	var client := make_player_client()
+	var keys: Dictionary = client.get_interpolation_stats()
+	expect(name, keys.has("max_delay_ticks") and keys.has("delay_target_ticks") and keys.has("lateness_ms") and keys.has("delay_changes"), "stats: %s" % str(keys))
+	# A longest delay below the delay, above 30 or negative is refused with a reason, and nothing is set.
+	for longest in [1, 31, -1]:
+		expect(name, client.set_interpolation(2, 2.5, longest) == ERR_INVALID_PARAMETER, "a longest delay of %d was taken" % longest)
+		expect(name, client.get_last_error() != "", "no reason for a longest delay of %d" % longest)
+		expect(name, client.get_interpolation_stats()["state"] == "off", "a refused call changed the state")
+	# With no third argument the delay is fixed.
+	expect(name, client.set_interpolation() == OK, "set_interpolation() failed: " + client.get_last_error())
+	var stats: Dictionary = client.get_interpolation_stats()
+	expect(name, typeof(stats["max_delay_ticks"]) == TYPE_INT and stats["max_delay_ticks"] == 0, "max_delay_ticks: %s" % str(stats))
+	expect(name, stats["delay_target_ticks"] == 2 and typeof(stats["lateness_ms"]) == TYPE_FLOAT and stats["lateness_ms"] == 0.0 and stats["delay_changes"] == 0, "stats: %s" % str(stats))
+	expect(name, client.set_interpolation(2, 2.5, 8) == OK, "set_interpolation(2, 2.5, 8) failed: " + client.get_last_error())
+	stats = client.get_interpolation_stats()
+	expect(name, stats["max_delay_ticks"] == 8 and stats["delay_target_ticks"] == 2, "stats: %s" % str(stats))
+
+	# Watching another player for a while: the delay stays between the two limits.
+	var pair: Array = await join_pair(name)
+	if pair.is_empty():
+		return
+	var a: TesseraClient = pair[0]
+	var b: TesseraClient = pair[1]
+	expect(name, b.set_interpolation(2, 2.5, 8) == OK, "set_interpolation failed: " + b.get_last_error())
+	await drive_and_sample(a, PackedByteArray([127, 0]), [b], 2.0, func(): pass)
+	stats = b.get_interpolation_stats()
+	expect(name, stats["state"] == "running" and stats["delay_target_ticks"] >= 2 and stats["delay_target_ticks"] <= 8, "stats: %s" % str(stats))
+	expect(name, stats["lateness_ms"] >= 0.0 and stats["lateness_ms"] < 1000.0 and stats["delay_changes"] >= 0, "stats: %s" % str(stats))
+	# A longest delay equal to the delay is allowed: the delay does not move.
+	expect(name, b.set_interpolation(2, 2.5, 2) == OK, "set_interpolation(2, 2.5, 2) failed: " + b.get_last_error())
+	await drive_and_sample(a, PackedByteArray([127, 0]), [b], 1.0, func(): pass)
+	stats = b.get_interpolation_stats()
+	expect(name, stats["delay_target_ticks"] == 2 and stats["delay_changes"] == 0, "stats: %s" % str(stats))
+	a.disconnect_from_server()
+	b.disconnect_from_server()
 	finish(name, before)
 
 
