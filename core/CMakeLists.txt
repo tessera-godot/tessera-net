@@ -25,6 +25,7 @@ add_library(tessera_net_core STATIC
     src/input_round_trip.cpp
     src/predictor.cpp
     src/interpolator.cpp
+    src/sliding_extreme.cpp
     src/replication_server.cpp)
 
 target_include_directories(tessera_net_core PUBLIC include)
