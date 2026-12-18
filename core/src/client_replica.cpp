@@ -165,6 +165,11 @@ bool ClientReplica::SetInterpolation(const InterpolationConfig& config, std::str
             interpolator_.OnBuffer(applied_latest_);
         }
     }
+    // The rate is given after the states held are put back: they are not a sample of how late the network is,
+    // and giving the rate again starts the windows of the measuring empty.
+    if (tick_rate_ != 0) {
+        interpolator_.SetTickRate(tick_rate_);
+    }
     return true;
 }
 
@@ -352,6 +357,7 @@ void ClientReplica::HandleServerHello(const ServerHello& hello) {
     tick_rate_ = hello.tick_rate;
     predictor_.Reset();
     interpolator_.Reset(hello.max_visible);
+    interpolator_.SetTickRate(hello.tick_rate);
     receiver_ = std::make_unique<ReceiverState>(schema_, hello.max_visible, hello.max_baseline_age_ticks);
     entity_of_.assign(hello.max_visible, EntityId::Null());
     compact_of_.clear();
