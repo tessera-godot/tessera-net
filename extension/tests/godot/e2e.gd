@@ -1039,8 +1039,14 @@ func check_prediction_smoothing_max_seconds() -> void:
 		return
 	expect(name, client.smoothing_max_seconds == 0.0, "the default is %s" % str(client.smoothing_max_seconds))
 	expect(name, typeof(stats["last_angle_error"]) == TYPE_FLOAT and stats["last_angle_error"] == 0.0, "last_angle_error without a prediction: %s" % str(stats))
+	client.smoothing_max_seconds = 0.1 # the same as the smoothing time of 0.1 is allowed
+	expect(name, client.smoothing_max_seconds == 0.1 and client.get_last_error() == "", "a longest time equal to the smoothing time was refused: %s" % client.get_last_error())
 	client.smoothing_max_seconds = 0.5
 	expect(name, client.smoothing_max_seconds == 0.5 and client.get_last_error() == "", "0.5 was not taken: %s" % client.get_last_error())
+	client.smoothing_seconds = 0.5 # the same as the longest time is allowed
+	expect(name, client.smoothing_seconds == 0.5 and client.get_last_error() == "", "a smoothing time equal to the longest time was refused: %s" % client.get_last_error())
+	client.smoothing_seconds = 0.1
+	expect(name, client.smoothing_seconds == 0.1 and client.get_last_error() == "", "0.1 was not taken back: %s" % client.get_last_error())
 	client.smoothing_max_seconds = 0.05 # under the smoothing time of 0.1
 	expect(name, client.smoothing_max_seconds == 0.5 and client.get_last_error() != "", "a longest time under the smoothing time was taken")
 	client.smoothing_max_seconds = 6.0

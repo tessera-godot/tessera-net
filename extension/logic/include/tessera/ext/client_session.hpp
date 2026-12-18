@@ -47,7 +47,10 @@ struct EntityView {
 using ValueRule =
     std::function<bool(std::vector<NamedValue>& state, std::span<const uint8_t> input, double dt_seconds)>;
 
-/// How a difference between the prediction and the server is shown (see `net::PredictionConfig`).
+/// How a difference between the prediction and the server is shown (see `net::PredictionConfig`). The fields
+/// are in the order smoothing, snap distance, longest time, so that the older form with two numbers still
+/// works; `net::Predictor::SetSettings` takes smoothing, longest time, snap distance. Name the fields (or
+/// assign them one by one) when you set the longest time.
 struct PredictionSettings {
     double smoothing_seconds = 0.1;
     double snap_distance = 2.0;
