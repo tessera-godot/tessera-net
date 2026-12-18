@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Changed
+- The snake client no longer measures the lateness of the states itself: the delay of the bodies and of the other heads is the one the
+  framework picks, from 2 to 8 ticks (before, the bodies had 4 ticks fixed and the heads their own, from 2 to 8). The line of `--stats` and
+  `F3` has `lateness` in the group of the heads. Only the client changed: the server and the schema are the same.
+- The interpolator keeps `max(delay_ticks, max_delay_ticks) + 6` states of each entity, which is what it kept before when `max_delay_ticks` is 0.
 - The angle of a predicted entity now fades to the corrected value the short way round, in `smoothing_seconds`, like a position,
   instead of changing at once. There is no switch for the angle alone: `smoothing_seconds` set to 0 also stops the position from
   sliding, and with `smoothing_max_seconds` above 0 the angle still slides. An integer and an enum still change at once, and an
@@ -22,6 +26,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   Only the client changed: the server and the schema are the same.
 
 ### Added
+- `max_delay_ticks`, a delay of the interpolation that follows how late the states arrive. It is `InterpolationConfig::max_delay_ticks`
+  in the core (0, the default, keeps the delay fixed as before) and the third argument of `set_interpolation` in Godot: `delay_ticks`
+  becomes the shortest delay and the longest is `max_delay_ticks`. The delay goes up at once, waits 2 seconds and comes down a tick a
+  second. The core also has `Interpolator::SetTickRate` (`ClientReplica` calls it with the tick rate of the server) and `SlidingExtreme`.
+- `InterpolationStats::delay_target_ticks`, `lateness_ms` and `delay_changes`, and the keys `max_delay_ticks`, `delay_target_ticks`,
+  `lateness_ms` and `delay_changes` of `get_interpolation_stats()`.
 - `smoothing_max_seconds`: the longest a correction of the prediction may take (0 to 5 seconds). It is `PredictionConfig::smoothing_max_seconds`
   in the core, a third number of `Predictor::SetSettings` and `ClientReplica::SetPredictionSettings` (the calls with two numbers stay,
   and keep the value), and the property `smoothing_max_seconds` of `TesseraClient`. A correction takes from `smoothing_seconds`, for a

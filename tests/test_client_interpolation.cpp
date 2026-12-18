@@ -625,3 +625,165 @@ TESSERA_TEST(a_refused_record_is_not_reported_to_the_observer) {
     TESSERA_CHECK(collector.calls[0].id == 0 && collector.calls[0].tick == 2);
     TESSERA_CHECK(receiver.Current(5) == nullptr);
 }
+
+// ---- An interpolation delay that follows the network, through the client.
+
+namespace {
+
+// 90 steady ticks of states, each with the time of one tick before it.
+void SteadyTicks(Scene& s, int count) {
+    for (int i = 0; i < count; ++i) {
+        s.h.client.AdvanceInterpolation(1.0 / 30.0);
+        s.Move(0, 11.0 + (s.tick % 40));
+    }
+}
+
+// The network is silent for 9 ticks and then hands over the 9 states it held back, all at once: the first of
+// them is 9 ticks late. Returns the lateness the client measured on the first one.
+double PauseAndRush(Scene& s) {
+    std::vector<std::vector<uint8_t>> payloads;
+    std::vector<uint64_t> ticks;
+    for (int i = 0; i < 9; ++i) {
+        payloads.push_back(s.Write(0, 11.0 + (s.tick % 40)));
+        ticks.push_back(s.tick);
+    }
+    s.h.client.AdvanceInterpolation(10.0 / 30.0);
+    s.Deliver(ticks[0], payloads[0]);
+    const double first = s.h.client.InterpolationInfo().lateness_ms;
+    for (int i = 1; i < 9; ++i) {
+        s.Deliver(ticks[i], payloads[i]);
+    }
+    return first;
+}
+
+} // namespace
+
+TESSERA_TEST(an_adaptive_delay_set_before_connecting_gets_the_tick_rate_from_the_server) {
+    Scene s(1, false);
+    ClientReplica& c = s.h.client;
+    InterpolationConfig config;
+    config.delay_ticks = 2;
+    config.max_delay_ticks = 12;
+    TESSERA_CHECK(c.SetInterpolation(config));
+    s.Connect();
+    s.Show();
+    SteadyTicks(s, 90);
+    TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == 2 && c.InterpolationInfo().delay_changes == 0);
+    const double first = PauseAndRush(s);
+    TESSERA_CHECK(Near(first, 300.0, 0.5));
+    TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == 10);
+    TESSERA_CHECK(c.InterpolationInfo().delay_changes == 1);
+}
+
+TESSERA_TEST(an_adaptive_delay_set_while_connected_measures_from_then_on) {
+    Scene s;
+    ClientReplica& c = s.h.client;
+    s.Show();
+    InterpolationConfig config;
+    config.delay_ticks = 2;
+    config.max_delay_ticks = 12;
+    TESSERA_CHECK(
+        c.SetInterpolation(config)); // seeds the states held; the seed is not a sample of the network
+    TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == 2);
+    TESSERA_CHECK(c.InterpolationInfo().lateness_ms == 0.0);
+    SteadyTicks(s, 90);
+    TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == 2);
+    TESSERA_CHECK(Near(c.InterpolationInfo().lateness_ms, 0.0, 1e-6));
+    PauseAndRush(s);
+    TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == 10);
+    TESSERA_CHECK(c.InterpolationInfo().delay_changes == 1);
+
+    // Set again while connected: the states held are put back as they were, and they are no reference for how
+    // late the next one is, so a late first buffer is not counted as late.
+    TESSERA_CHECK(c.SetInterpolation(config));
+    c.AdvanceInterpolation(6.0 / 30.0);
+    s.Move(0, 20.0);
+    TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == 2);
+    TESSERA_CHECK(c.InterpolationInfo().lateness_ms == 0.0);
+}
+
+TESSERA_TEST(a_fixed_delay_through_the_client_reports_its_delay) {
+    Scene s;
+    ClientReplica& c = s.h.client;
+    InterpolationConfig config;
+    config.delay_ticks = 3;
+    TESSERA_CHECK(c.SetInterpolation(config));
+    TESSERA_CHECK(c.InterpolationSettings().max_delay_ticks == 0);
+    TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == 3);
+    s.Show();
+    SteadyTicks(s, 90);
+    PauseAndRush(s);
+    TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == 3 && c.InterpolationInfo().delay_changes == 0);
+    TESSERA_CHECK(c.InterpolationInfo().lateness_ms == 0.0);
+    TESSERA_CHECK(c.InterpolationSettings().max_delay_ticks == 0);
+}
+
+TESSERA_TEST(a_new_connection_starts_from_the_smallest_delay_and_keeps_the_settings) {
+    Scene s;
+    ClientReplica& c = s.h.client;
+    InterpolationConfig config;
+    config.delay_ticks = 2;
+    config.max_delay_ticks = 12;
+    TESSERA_CHECK(c.SetInterpolation(config));
+    s.Show();
+    SteadyTicks(s, 90);
+    PauseAndRush(s);
+    TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == 10);
+    c.Disconnect();
+    TESSERA_CHECK(c.InterpolationSettings().max_delay_ticks == 12 &&
+                  c.InterpolationSettings().delay_ticks == 2);
+    TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == 2);
+    TESSERA_CHECK(c.InterpolationInfo().delay_changes == 0 && c.InterpolationInfo().lateness_ms == 0.0);
+}
+
+TESSERA_TEST(set_interpolation_refuses_a_longest_delay_below_the_delay_with_a_reason) {
+    Scene s;
+    ClientReplica& c = s.h.client;
+    InterpolationConfig bad;
+    bad.delay_ticks = 4;
+    bad.max_delay_ticks = 3;
+    std::string error;
+    TESSERA_CHECK(!c.SetInterpolation(bad, &error) && !error.empty());
+    TESSERA_CHECK(!c.InterpolationSet());
+    bad.max_delay_ticks = 31;
+    error.clear();
+    TESSERA_CHECK(!c.SetInterpolation(bad, &error) && !error.empty());
+    TESSERA_CHECK(!c.InterpolationSet());
+
+    s.Show();
+    InterpolationConfig good;
+    good.delay_ticks = 2;
+    good.max_delay_ticks = 12;
+    TESSERA_CHECK(c.SetInterpolation(good));
+    c.ClearInterpolation();
+    TESSERA_CHECK(!c.InterpolationSet());
+    TESSERA_CHECK(c.SetInterpolation(good)); // the rate is given again
+    SteadyTicks(s, 90);
+    PauseAndRush(s);
+    TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == 10);
+}
+
+// At 60 ticks a second the margin of 20 ms is 1.2 ticks, which rounds up to 2: more than a delay of 1. So a
+// buffer taken in as a sample of the network would raise the delay at once, and the states put back when the
+// delay is set again must not be one.
+TESSERA_TEST(setting_the_delay_again_while_connected_starts_the_measuring_as_the_first_time_did) {
+    Scene s(1, false);
+    ClientReplica& c = s.h.client;
+    s.h.Step();
+    s.h.Accept(3, 1000, 32, 60);
+    s.h.Step();
+    s.Show();
+    InterpolationConfig config;
+    config.delay_ticks = 1;
+    config.max_delay_ticks = 8;
+    TESSERA_CHECK(c.SetInterpolation(config));
+    const uint32_t first_delay = c.InterpolationInfo().delay_target_ticks;
+    const uint64_t first_changes = c.InterpolationInfo().delay_changes;
+    TESSERA_CHECK(first_delay == 1 && first_changes == 0);
+    for (int again = 0; again < 3; ++again) {
+        TESSERA_CHECK(c.SetInterpolation(config));
+        TESSERA_CHECK(c.InterpolationInfo().delay_target_ticks == first_delay);
+        TESSERA_CHECK(c.InterpolationInfo().delay_changes == first_changes);
+        TESSERA_CHECK(c.InterpolationInfo().lateness_ms == 0.0);
+    }
+}

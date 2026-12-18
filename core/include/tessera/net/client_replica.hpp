@@ -130,7 +130,10 @@ public:
     /// of the time shown (see `Interpolator`). Returns false, changing nothing and saying why in `error` when
     /// given, for a configuration that cannot work. Safe to call in any state; connected, it starts from the
     /// states the client already holds. The configuration stays through a disconnect and a reconnection,
-    /// while the states do not.
+    /// while the states do not. With `max_delay_ticks` above 0 the delay follows how late the states arrive
+    /// (see `Interpolator`); the client gives the interpolator the tick rate of the server, from the hello of
+    /// each connection or, when it is already connected, from this call, so the game does not repeat it. A
+    /// new connection starts again from the shortest delay.
     bool SetInterpolation(const InterpolationConfig& config, std::string* error = nullptr);
     /// Stops interpolating and forgets the configuration.
     void ClearInterpolation() noexcept;

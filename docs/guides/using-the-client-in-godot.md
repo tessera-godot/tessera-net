@@ -450,11 +450,11 @@ var position = client.get_predicted_property(id, "position") if id == own_entity
 
 | Call | What it does |
 |---|---|
-| `set_interpolation(delay_ticks = 2, snap_distance = 2.5)` | Turns interpolation on. `delay_ticks` (0 to 30) is how far behind the newest state the entities are shown; the server runs at 30 ticks a second in the example, so 2 is about 66 ms. `snap_distance` (above 0, in world units) is how far apart two states may be and still be blended. Returns `OK`, or `ERR_INVALID_PARAMETER` with the reason in `get_last_error()`. Works before and after connecting, and stays through a reconnection. |
+| `set_interpolation(delay_ticks = 2, snap_distance = 2.5, max_delay_ticks = 0)` | Turns interpolation on. `delay_ticks` (0 to 30) is how far behind the newest state the entities are shown; the server runs at 30 ticks a second in the example, so 2 is about 66 ms. `snap_distance` (above 0, in world units) is how far apart two states may be and still be blended. `max_delay_ticks` is 0, which keeps the delay fixed, or from `delay_ticks` to 30, which lets the delay follow the network (see [A delay that follows the network](#a-delay-that-follows-the-network)). Returns `OK`, or `ERR_INVALID_PARAMETER` with the reason in `get_last_error()`. Works before and after connecting, and stays through a reconnection. |
 | `clear_interpolation()` | Turns it off and forgets the settings. |
 | `get_interpolated_property(id, name)` | The value to show, with no calls to the game. For the entity you predict, the same as `get_predicted_property` (the last state of the server when the prediction is not running). Otherwise, with interpolation running: a position or an angle blended between two states, and anything else (an integer, a flag, a mask, a choice) the value in force at the time shown. In every other case, the same as `get_property`. |
 | `is_interpolating()` | True once interpolation is set and a state has arrived since the connection. |
-| `get_interpolation_stats()` | A dictionary: `state` (`"off"`, `"waiting"` or `"running"`), `delay_ticks`, `snap_distance`, `states` kept, `states_ignored`, `gap_holds`, `snaps`, `stalls` and `resyncs`, and `lag_ticks`, how many ticks behind the newest one the time shown is. |
+| `get_interpolation_stats()` | A dictionary: `state` (`"off"`, `"waiting"` or `"running"`), `delay_ticks`, `snap_distance`, `states` kept, `states_ignored`, `gap_holds`, `snaps`, `stalls` and `resyncs`, `lag_ticks`, how many ticks behind the newest one the time shown is, and, for the delay, `max_delay_ticks`, `delay_target_ticks` (the delay now), `lateness_ms` (how much later than the fastest of the last 10 seconds the last state arrived, 0 while `max_delay_ticks` is 0) and `delay_changes`. |
 
 - **The time moves with `poll()`,** by the time that passed since the last call (at most a quarter of a second, so a frame
   that took long does not make it jump). Call `poll()` every frame.
@@ -479,6 +479,26 @@ var position = client.get_predicted_property(id, "position") if id == own_entity
 - **What it costs.** In a build with optimization, taking in a tick of states for 10,000 visible entities took under 0.3
   ms and reading every position about 0.12 ms on the machine where it was measured; each entity holds about 260 bytes
   while interpolation is on. It costs nothing while it is off.
+
+### A delay that follows the network
+
+A fixed delay is a guess: too short and a late state leaves the other players frozen for a moment, too long and
+everyone is further in the past than they need to be. With a third argument, `set_interpolation(2, 2.5, 8)`, the
+delay is chosen between 2 and 8 ticks from how late the states of the server really arrive. It goes up as soon as
+states come late, stays for 2 seconds, and comes down a tick a second. Use it when the network of your players varies,
+on the internet more than on a local network. The price is the one a longer delay always has: while the network is
+bad, the others are shown up to 8 ticks in the past.
+
+Three things to know. The shortest delay is the larger of `delay_ticks` and `ceil(0.02 x tick rate)`, so `delay_ticks` is
+the real minimum only for a server at 50 ticks a second or less (at 60 it is 2, at 120 it is 3). A server that runs
+below its tick rate, because it is overloaded, looks like a network that is late, so the delay stays higher while the
+overload lasts. And a long stall of your own game (a frame that takes more than a quarter of a second, a hitch while
+loading something) makes the states that follow look late: the delay is raised for about 10 seconds and then comes
+down a tick a second.
+
+`get_interpolation_stats()` shows what it is doing. `delay_target_ticks` is the delay now, and `lateness_ms` how much
+later than the fastest of the last 10 seconds the last state arrived. A game can read them to draw the difference, or
+to tell the player that the connection is poor.
 
 ## Know how the network is doing
 

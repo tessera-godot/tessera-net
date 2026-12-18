@@ -84,7 +84,7 @@ the middle.
 `--stats` prints one line a second, and `F3` shows the same on the screen with one group to a line. The numbers below only show the
 shape of it:
 
-    stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, angle_error 0.034, reconciliations 3600, snaps 0 | heads delay target 3 ticks, shown 3.4 ticks, extrapolating 0.0, stalls 1, rewinds 0
+    stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, angle_error 0.034, reconciliations 3600, snaps 0 | heads delay target 3 ticks, lateness 41 ms, shown 3.4 ticks, extrapolating 0.0, stalls 1, rewinds 0
 
 - **ping** is how long it takes from sending an input to the state that shows the server has used it. The client of the framework
   measures it (`get_input_round_trip()`, see [the guide](../../docs/guides/using-the-client-in-godot.md#know-how-the-network-is-doing)),
@@ -95,12 +95,12 @@ shape of it:
   lost packets). There is no ping until an input has come back. The schema of the example changed when this moved to the framework, so the client and
   the server have to be built from the same commit: a server built before it refuses a client built after it, and the other way round.
 - **smoothing** is about the bodies of the other snakes (and food and the rest), which are drawn a few ticks in the past and blended
-  between two states of the server, 4 ticks (about 133 ms) behind the newest one. `lag` is how many ticks behind the newest state they
+  between two states of the server, 2 to 8 ticks (about 66 to 266 ms) behind the newest one, the delay that the framework picks from how late the states come (`set_interpolation(2, 2.5, 8)`). `lag` is how many ticks behind the newest state they
   are. `stalls` counts the times the client had to wait for a state that had not arrived, `gap_holds` the times two states were too far
   apart in time to be blended, and `resyncs` the times it jumped forward to catch up. The meaning of each is in
   [the networking reference](../../docs/reference/networking.md). The heads of the other snakes are not in this group: they have their own.
-- **heads** is the clock that the heads of the other snakes are drawn by. `delay target` is the delay that the client wants, from 2 to 8
-  ticks, following how late the states come, and `shown` the delay in use. `extrapolating` is how many ticks past the last state a head is
+- **heads** is the clock that the heads of the other snakes are drawn by. `delay target` is the delay that the framework keeps for the others, from 2 to 8
+  ticks, following how late the states come, `lateness` how late the last state was compared with the fastest of the last 10 seconds, and `shown` the delay in use. `extrapolating` is how many ticks past the last state a head is
   being drawn, because no newer one has come. `stalls` counts the times it got to the limit, and `rewinds` the times the clock went back
   because the server had stopped and a head that was guessed ahead was not as far along.
 - **prediction** is about your own snake, which moves at once and is corrected: `last_error` is the size of the last correction in
@@ -142,8 +142,10 @@ stopped (it does not run the ticks that it missed), the heads that were guessed 
 does not know the tick of a state and cannot see the states in the middle of a burst, so it works the tick out from how far a head
 moved.
 
-**The delay of the other heads** follows how late the states come, from 2 to 8 ticks: it goes up at once when the lateness grows and comes
-down slowly. A pause of the server of more than about 300 ms still shows as a stop of the others.
+**The delay of the others** follows how late the states come, from 2 to 8 ticks, and is chosen by the framework (see
+`max_delay_ticks` in the [guide](../../docs/guides/using-the-client-in-godot.md)): it goes up at once when the lateness
+grows and comes down slowly. The heads follow the same delay. A pause of the server of more than about 300 ms still shows
+as a stop of the others.
 
 ## What is here
 
@@ -154,7 +156,7 @@ down slowly. A pause of the server of more than about 300 ms still shows as a st
   not what the build makes.
 - `godot/`: the Godot project (`project.godot`, `main.tscn`). `main.gd` talks to the server, `snake_logic.gd` has the plain
   functions (the movement rule for the prediction, the names, the leaderboard, the size of a snake and of a piece of
-  food), `body_trail.gd`, `correction.gd`, `head_track.gd`, `playout.gd` and `delay_tuner.gd` have the pieces of the previous
+  food), `body_trail.gd`, `correction.gd`, `head_track.gd` and `playout.gd` have the pieces of the previous
   section (plain scripts, tested without a network), and `world_view.gd`, `hud.gd`,
   `minimap.gd` and `menu.gd` draw. The functions for reconnecting come from the client of
   [`godot-client-demo`](../godot-client-demo/README.md), which is the place to start if you want a smaller example.

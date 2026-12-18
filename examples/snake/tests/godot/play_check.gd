@@ -89,6 +89,8 @@ func _process(_delta: float) -> bool:
 				_check("the drawn own head never jumps in a frame", head_step_max < 0.6, "%.3f m" % head_step_max)
 				_check("the prediction is corrected with the numbers of this game", is_equal_approx(main.client.smoothing_seconds, main.OWN_CORRECTION_SECONDS) and is_equal_approx(main.client.smoothing_max_seconds, main.OWN_CORRECTION_MAX_SECONDS) and is_equal_approx(main.client.snap_distance, main.OWN_SNAP_DISTANCE), "%s s, %s s, %s m" % [main.client.smoothing_seconds, main.client.smoothing_max_seconds, main.client.snap_distance])
 				_check("the statistics have the group of the heads, and the clock of the heads runs", main.stats_text().contains("heads delay target") and main.playout.is_running() and main.playout.display_tick() > 0.0, main.stats_text())
+				var framework_delay: Dictionary = main.client.get_interpolation_stats()
+				_check("the delay of the others is chosen by the framework between 2 and 8 ticks, and the clock of the heads keeps it", framework_delay["delay_ticks"] == 2 and framework_delay["max_delay_ticks"] == 8 and framework_delay["delay_target_ticks"] >= 2 and framework_delay["delay_target_ticks"] <= 8 and main.head_delay_ticks() == framework_delay["delay_target_ticks"] and main.stats_text().contains("lateness"), "%s, heads %d" % [str(framework_delay), main.head_delay_ticks()])
 				var round_trip: Dictionary = main.client.get_input_round_trip()
 				var measured: bool = round_trip["samples"] > 0 and main.client.get_confirmed_input_sequence() > 0
 				var smoothing: Dictionary = main.client.get_interpolation_stats()

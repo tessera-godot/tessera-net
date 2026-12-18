@@ -403,8 +403,8 @@ static func stats_line(fields: Dictionary) -> String:
 		str(prediction.get("state", "off")), float(prediction.get("last_error", 0.0)),
 		float(prediction.get("last_angle_error", 0.0)), int(prediction.get("reconciliations", 0)),
 		int(prediction.get("snaps", 0))]
-	var heads_text := "heads delay target %d ticks, shown %.1f ticks, extrapolating %.1f, stalls %d, rewinds %d" % [
-		int(playout.get("target", 0)), float(playout.get("shown", 0.0)), float(playout.get("extrapolating", 0.0)),
+	var heads_text := "heads delay target %d ticks, lateness %.0f ms, shown %.1f ticks, extrapolating %.1f, stalls %d, rewinds %d" % [
+		int(playout.get("target", 0)), float(playout.get("lateness", 0.0)), float(playout.get("shown", 0.0)), float(playout.get("extrapolating", 0.0)),
 		int(playout.get("stalls", 0)), int(playout.get("rewinds", 0))]
 	return " | ".join([counts, ping_text, smoothing_text, prediction_text, heads_text])
 

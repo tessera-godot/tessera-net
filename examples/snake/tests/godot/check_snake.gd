@@ -35,8 +35,6 @@ func _initialize() -> void:
 	_check_correction()
 	_check_ticks_between()
 	_check_head_track()
-	_check_delay_tuner()
-	_check_delay_tuner_restart()
 	_check_playout()
 	await _check_screens()
 	await _check_arena_drawing()
@@ -261,8 +259,8 @@ func _check_reconnection() -> void:
 
 
 func _check_stats_line() -> void:
-	var fields := {"state": "alive", "heads": 3, "segments": 40, "food": 12, "blips": 3, "own_head": 17, "name": "Ana", "fps": 60, "ping": {"samples": 120, "avg": 48.3, "worst": 95, "lost": 2}, "smoothing": {"stalls": 4, "gap_holds": 9, "resyncs": 1, "lag_ticks": 2.1}, "prediction": {"state": "active", "last_error": 0.012, "last_angle_error": 0.034, "reconciliations": 3600, "snaps": 0}, "playout": {"target": 3, "shown": 3.4, "extrapolating": 0.0, "stalls": 1, "rewinds": 0}}
-	var expected := "stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, angle_error 0.034, reconciliations 3600, snaps 0 | heads delay target 3 ticks, shown 3.4 ticks, extrapolating 0.0, stalls 1, rewinds 0"
+	var fields := {"state": "alive", "heads": 3, "segments": 40, "food": 12, "blips": 3, "own_head": 17, "name": "Ana", "fps": 60, "ping": {"samples": 120, "avg": 48.3, "worst": 95, "lost": 2}, "smoothing": {"stalls": 4, "gap_holds": 9, "resyncs": 1, "lag_ticks": 2.1}, "prediction": {"state": "active", "last_error": 0.012, "last_angle_error": 0.034, "reconciliations": 3600, "snaps": 0}, "playout": {"target": 3, "lateness": 41.0, "shown": 3.4, "extrapolating": 0.0, "stalls": 1, "rewinds": 0}}
+	var expected := "stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, angle_error 0.034, reconciliations 3600, snaps 0 | heads delay target 3 ticks, lateness 41 ms, shown 3.4 ticks, extrapolating 0.0, stalls 1, rewinds 0"
 	var line := SnakeLogic.stats_line(fields)
 	_check("the line of statistics has the counts, the ping, the smoothing, the prediction and the heads", line == expected, line)
 	# An average of 48.6 rounds up, it is not cut.
@@ -271,7 +269,7 @@ func _check_stats_line() -> void:
 	fields["ping"] = {"samples": 0, "avg": -1.0, "worst": -1, "lost": 0}
 	_check("with no samples the ping group says so", SnakeLogic.stats_line(fields).contains(" | ping -- ms (no samples yet) | smoothing "), SnakeLogic.stats_line(fields))
 	var empty := SnakeLogic.stats_line({})
-	_check("an empty dictionary gives a line of zeros, not an error", empty.begins_with("stats: ") and empty.contains("heads 0, segments 0, food 0, blips 0, own head -1") and empty.contains("ping -- ms (no samples yet)") and empty.contains("stalls 0, gap_holds 0, resyncs 0, lag 0.0 ticks") and empty.contains("reconciliations 0, snaps 0") and empty.contains("heads delay target 0 ticks, shown 0.0 ticks, extrapolating 0.0, stalls 0, rewinds 0"), empty)
+	_check("an empty dictionary gives a line of zeros, not an error", empty.begins_with("stats: ") and empty.contains("heads 0, segments 0, food 0, blips 0, own head -1") and empty.contains("ping -- ms (no samples yet)") and empty.contains("stalls 0, gap_holds 0, resyncs 0, lag 0.0 ticks") and empty.contains("reconciliations 0, snaps 0") and empty.contains("heads delay target 0 ticks, lateness 0 ms, shown 0.0 ticks, extrapolating 0.0, stalls 0, rewinds 0"), empty)
 	_check("the line has four separators and one row", line.count(" | ") == 4 and not line.contains("\n") and empty.count(" | ") == 4 and not empty.contains("\n"))
 
 
@@ -318,7 +316,7 @@ func _check_interpolation_delay() -> void:
 	# The others are shown 4 ticks (about 133 ms) in the past, so that a pause or jitter of the network of up to about
 	# 100 ms does not leave the smoothing without a state to move towards.
 	var main := (load("res://main.tscn") as PackedScene).instantiate()
-	_check("the other snakes are shown 4 ticks in the past", main.INTERPOLATION_DELAY_TICKS == 4, str(main.INTERPOLATION_DELAY_TICKS))
+	_check("the other snakes are shown from 2 to 8 ticks in the past, the delay following the network", main.INTERPOLATION_MIN_DELAY_TICKS == 2 and main.INTERPOLATION_MAX_DELAY_TICKS == 8, "%d, %d" % [main.INTERPOLATION_MIN_DELAY_TICKS, main.INTERPOLATION_MAX_DELAY_TICKS])
 	main.free()
 
 
@@ -804,114 +802,6 @@ func _check_head_track() -> void:
 	print("COST 128 heads with 16 states: sample %d us for all, static memory %d bytes more" % [spent, Performance.get_monitor(Performance.MEMORY_STATIC) - memory_before])
 
 
-# A small random number generator with a fixed seed (the one of the C library), so that the streams below are the same on
-# every machine. Returns a number from 0 to 1 and keeps its state in the dictionary.
-func _lcg(state: Dictionary) -> float:
-	state["s"] = (int(state["s"]) * 1103515245 + 12345) & 0x7fffffff
-	return float(state["s"]) / 2147483648.0
-
-
-const TICK_MS := 1000.0 / 30.0
-
-
-# The arrivals of a stream of states, one for each tick, `extra_ms` late each (a function of the tick), delivered in order:
-# an array of [time in ms, tick].
-func _stream(first_tick: int, count: int, extra_ms: Callable) -> Array:
-	var arrivals := []
-	var last := 0.0
-	for k in count:
-		var tick := first_tick + k
-		var at := maxf(last, float(k) * TICK_MS + float(extra_ms.call(k)))
-		last = at
-		arrivals.append([roundi(at), tick])
-	return arrivals
-
-
-func _check_delay_tuner() -> void:
-	# 1. A regular stream: the shortest delay.
-	var calm := DelayTuner.new()
-	var always_min := true
-	for arrival in _stream(0, 150, func(_k: int) -> float: return 0.0):
-		calm.arrived(arrival[0], arrival[1], 1)
-		always_min = always_min and calm.target_delay_ticks() == DelayTuner.MIN_DELAY_TICKS
-	_check("a regular stream keeps the delay at its smallest", always_min and DelayTuner.MIN_DELAY_TICKS == 2 and DelayTuner.MAX_DELAY_TICKS == 8, str(calm.target_delay_ticks()))
-	# 2. A stream that is late by 0 to 200 ms: the delay is never under how much later than the fastest arrival of the last 10 s
-	# an arrival is (worked out here the plain way), once 2 s have gone by.
-	var noisy := DelayTuner.new()
-	var rng := {"s": 12345}
-	var covered := true
-	var worst_short := 0.0
-	var window := []  # [arrival time, time that it took] of the last 10 s
-	var arrivals := _stream(0, 900, func(_k: int) -> float:
-		return 200.0 * _lcg(rng))
-	for k in arrivals.size():
-		var arrival: Array = arrivals[k]
-		noisy.arrived(arrival[0], arrival[1], 1)
-		var took: float = float(arrival[0]) - float(arrival[1]) * TICK_MS
-		window.append([arrival[0], took])
-		while window[0][0] < arrival[0] - 10000:
-			window.pop_front()
-		if arrival[0] > 2000:
-			var fastest := 1e12
-			for entry in window:
-				fastest = minf(fastest, entry[1])
-			var lateness := took - fastest
-			worst_short = maxf(worst_short, lateness - float(noisy.target_delay_ticks()) * TICK_MS)
-			covered = covered and float(noisy.target_delay_ticks()) * TICK_MS >= lateness
-	_check("with a lateness of up to 200 ms the delay ends between 5 and 8 and is never under the lateness of the arrival", covered and noisy.target_delay_ticks() >= 5 and noisy.target_delay_ticks() <= 8, "%d, %s ms short" % [noisy.target_delay_ticks(), worst_short])
-	# 3. A pause of 300 ms and then the nine ticks at once: the delay goes up to the top at that arrival.
-	var paused := DelayTuner.new()
-	for arrival in _stream(0, 91, func(_k: int) -> float: return 0.0):
-		paused.arrived(arrival[0], arrival[1], 1)
-	var before_burst := paused.target_delay_ticks()
-	paused.arrived(3300, 99, 9)
-	_check("a pause of 300 ms makes the delay go up at once, on the arrival of the nine ticks", before_burst == 2 and paused.target_delay_ticks() == 8, "%d then %d" % [before_burst, paused.target_delay_ticks()])
-	# 4. And it comes down slowly: still the top at 1.9 s, one tick a second after the 2 s of waiting, back to 2 after 7 s.
-	var seen := {}
-	var lowest := 8
-	for k in range(100, 100 + 40 * 8):
-		var at := roundi(float(k) * TICK_MS) + 0
-		paused.arrived(at, k, 1)
-		var since := (at - 3300) / 1000.0
-		lowest = mini(lowest, paused.target_delay_ticks())
-		for probe in [1.9, 2.1, 3.1, 4.1, 5.1, 6.1, 7.1]:
-			if since >= probe and not seen.has(probe):
-				seen[probe] = paused.target_delay_ticks()
-	_check("the delay stays at the top for 2 s, then comes down one tick a second to the smallest and no further", seen.get(1.9) == 8 and seen.get(2.1) == 7 and seen.get(3.1) == 6 and seen.get(4.1) == 5 and seen.get(5.1) == 4 and seen.get(6.1) == 3 and seen.get(7.1) == 2 and lowest == 2, str(seen))
-	# 5. The network gets 90 ms slower for good (90 and the margin of 20 ms are 110 ms, which is four ticks): the delay goes up, and later, when the old fast arrivals have left the 10 s
-	# that the base is taken from, it comes back down.
-	var slower := DelayTuner.new()
-	var at_10 := -1
-	var at_18 := -1
-	var after_rise := -1
-	for arrival in _stream(0, 20 * 30, func(k: int) -> float: return 0.0 if k < 150 else 90.0):
-		slower.arrived(arrival[0], arrival[1], 1)
-		if arrival[0] >= 5500 and after_rise < 0:
-			after_rise = slower.target_delay_ticks()
-		if arrival[0] >= 10000 and at_10 < 0:
-			at_10 = slower.target_delay_ticks()
-		if arrival[0] >= 18000 and at_18 < 0:
-			at_18 = slower.target_delay_ticks()
-	_check("a slower network raises the delay, and it comes back once the base has moved on", after_rise == 4 and at_10 == 4 and at_18 == 2, "%d, %d, %d" % [after_rise, at_10, at_18])
-	# 6. The oldest tick of a burst is the one that waited longest: six ticks at once after a pause of 200 ms.
-	var oldest := DelayTuner.new()
-	var newest_only := DelayTuner.new()
-	for arrival in _stream(0, 91, func(_k: int) -> float: return 0.0):
-		oldest.arrived(arrival[0], arrival[1], 1)
-		newest_only.arrived(arrival[0], arrival[1], 1)
-	oldest.arrived(3200, 96, 6)
-	newest_only.arrived(3200, 96, 1)
-	_check("the tick that waited longest in a burst is the one that counts", oldest.target_delay_ticks() == 6 and newest_only.target_delay_ticks() == 2, "%d against %d" % [oldest.target_delay_ticks(), newest_only.target_delay_ticks()])
-	# 7. Never outside 2 to 8, even when the lateness is up to two seconds.
-	var wild := DelayTuner.new()
-	var wild_rng := {"s": 99}
-	var inside := true
-	for arrival in _stream(0, 1500, func(_k: int) -> float: return 2000.0 * _lcg(wild_rng)):
-		wild.arrived(arrival[0], arrival[1], 1)
-		inside = inside and wild.target_delay_ticks() >= 2 and wild.target_delay_ticks() <= 8
-	_check("the delay stays from 2 to 8 ticks, whatever the lateness", inside)
-
-
 # Runs a play-out clock in frames of 1/60 s: before each frame the arrivals that are due (an array of [seconds, tick]), then
 # the frame. `observe` is called after each frame with the time, the clock and a dictionary of the caller (a function that is
 # made here keeps its own copy of the plain variables around it, so what it finds goes in the dictionary).
@@ -932,23 +822,6 @@ func _regular(first: int, count: int, start: float) -> Array:
 	for k in count:
 		arrivals.append([start + float(k) / 30.0, first + k])
 	return arrivals
-
-
-# A break in the timeline: what was learnt about the time that the states take is forgotten, and the delay that was wanted stays.
-func _check_delay_tuner_restart() -> void:
-	var tuner := DelayTuner.new()
-	for arrival in _stream(0, 150, func(_k: int) -> float: return 0.0):
-		tuner.arrived(arrival[0], arrival[1], 1)
-	tuner.arrived(5000 + 100, 150, 1)  # a late state: the delay goes up
-	var raised := tuner.target_delay_ticks()
-	tuner.restart()
-	_check("a restart keeps the delay that was wanted", tuner.target_delay_ticks() == raised and raised > DelayTuner.MIN_DELAY_TICKS, "%d then %d" % [raised, tuner.target_delay_ticks()])
-	# The ticks go on from a number that is 3.5 s too low for the clock: with the old floor that is a lateness of 3.5 s.
-	var after := 0
-	for k in 90:
-		tuner.arrived(7000 + k * 33, 100 + k, 1)
-		after = maxi(after, tuner.target_delay_ticks())
-	_check("after a restart a regular stream does not raise the delay", after <= raised and tuner.target_delay_ticks() < raised + 1 and tuner.lateness_ms() < 50.0, "%d, %s ms" % [after, tuner.lateness_ms()])
 
 
 func _check_playout() -> void:
@@ -1097,8 +970,8 @@ func _head_frame(main: Node, now_ms: int, states: Dictionary, framework := Vecto
 
 func _check_heads_in_main() -> void:
 	var probe := (load("res://main.tscn") as PackedScene).instantiate()
-	var wired: bool = "heads" in probe and "playout" in probe and "tuner" in probe and "body_shift" in probe and probe.has_method("observe_head") and probe.has_method("settle_heads")
-	_check("main keeps the heads, the clock they are shown by and the delay tuner", wired)
+	var wired: bool = "heads" in probe and "playout" in probe and "body_shift" in probe and probe.has_method("observe_head") and probe.has_method("settle_heads") and probe.has_method("head_delay_ticks")
+	_check("main keeps the heads, the clock they are shown by and the delay of the framework", wired)
 	probe.free()
 	if not wired:
 		return
@@ -1169,7 +1042,7 @@ func _check_heads_in_main() -> void:
 			break_other = _walk_head(break_other, 1, 1)
 			break_states = {1: break_own, 2: break_other}
 		_head_frame(main, now + roundi(frame * 1000.0 / 60.0), break_states)
-		worst_target = maxi(worst_target, main.tuner.target_delay_ticks())
+		worst_target = maxi(worst_target, main.head_delay_ticks())
 	_check("after a break in the timeline the delay of the heads stays at its smallest and the clock does not go back", worst_target <= 3 and main.playout.rewinds == 0, "target up to %d, %d rewinds" % [worst_target, main.playout.rewinds])
 	main.free()
 	# 1d. At 20 frames a second a head that is held (no extrapolation, no new state) is still: a step of the speed in a frame is
@@ -1241,10 +1114,10 @@ func _check_heads_in_main() -> void:
 	_check("a head that jumps by 10 m loses its history and leaves no correction behind", main.heads[2]["track"].count() == 1 and main.heads[2]["fix"].value() == Vector2.ZERO and (main.shown_position(2) as Vector2).distance_to(Vector2(60, 60)) < 3.0, "%d states, %s, %s" % [main.heads[2]["track"].count(), main.heads[2]["fix"].value(), main.shown_position(2)])
 	# 7. A lost connection forgets all of it.
 	main._forget_entities()
-	_check("a lost connection forgets the heads, the clock, the delay and the shifts", main.heads.is_empty() and not main.playout.is_running() and main.tuner.target_delay_ticks() == 2 and main.body_shift.is_empty() and main.playout.stalls == 0)
+	_check("a lost connection forgets the heads, the clock, the delay and the shifts", main.heads.is_empty() and not main.playout.is_running() and main.head_delay_ticks() == 2 and main.body_shift.is_empty() and main.playout.stalls == 0)
 	# 8. The line of statistics of a client with nothing in it.
 	var line: String = main.stats_text()
-	_check("the line of statistics of a new client has the group of the heads", line.contains("heads delay target 2 ticks, shown 0.0 ticks, extrapolating 0.0, stalls 0, rewinds 0"), line)
+	_check("the line of statistics of a new client has the group of the heads", line.contains("heads delay target 2 ticks, lateness 0 ms, shown 0.0 ticks, extrapolating 0.0, stalls 0, rewinds 0"), line)
 	main.free()
 
 
