@@ -336,7 +336,10 @@ if (client.Predicted(shown)) { /* draw the player at shown */ }
   same as `smoothing_seconds`: every correction takes that long. A value that is not 0 cannot be below
   `smoothing_seconds` (and 5 is the most), so to raise both, set the longest one first. An error of the angle alone takes
   `smoothing_seconds`, and never makes the shown state jump. Above `snap_distance` the shown position **and angle**
-  jump. The core reads no clock.
+  jump. The shown angle is not wrapped into a range (it can read -0.08 or 6.35): compare it with `wrapf` or
+  `angle_difference`, while the interpolated angle is always from 0 to 2 pi. Because it slides over the correction
+  time, a head can turn slightly behind the real state. To lower both times, set the shorter one first; the part of a
+  slide that is left stays the same when the times change. The core reads no clock.
 - **The history** holds 64 inputs (`Predictor::kHistoryCapacity`). If the server confirms none of them for that long, the
   prediction pauses (`Prediction() == Paused`, `history_overflows` counts it) and starts again with the next state.
 - **A rule that fails** (it returns false, throws, or leaves a number that is not finite) ends the prediction

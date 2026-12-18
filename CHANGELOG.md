@@ -8,8 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 - The angle of a predicted entity now fades to the corrected value the short way round, in `smoothing_seconds`, like a position,
-  instead of changing at once (a game that does not want it can set `smoothing_seconds` to 0). An integer and an enum still
-  change at once, and an error of the angle alone never makes the shown value jump.
+  instead of changing at once. There is no switch for the angle alone: `smoothing_seconds` set to 0 also stops the position from
+  sliding, and with `smoothing_max_seconds` above 0 the angle still slides. An integer and an enum still change at once, and an
+  error of the angle alone never makes the shown value jump.
 - The snake client corrects the prediction of your head in 0.15 s for a small error and up to 0.4 s for one as big as the snap
   distance, and its heading fades the same way. Only the client changed: the server and the schema are the same. The line of
   `--stats` and `F3` shows `angle_error` in the group of the prediction.

@@ -398,7 +398,7 @@ var position = client.get_predicted_property(id, "position")
 |---|---|
 | `set_prediction(entity, properties, rule)` | Starts predicting `entity` (the player's own) with `rule`, a `Callable(state: Dictionary, input: PackedByteArray, dt: float) -> Dictionary`. `properties` are the names of what the rule moves. Returns `OK`, or `ERR_INVALID_PARAMETER` (`ERR_BUSY` from inside the rule) with the reason in `get_last_error()`. The prediction starts when the next state arrives from the server. Safe in any state, but it needs a connection. |
 | `clear_prediction()` | Stops predicting. A disconnection does the same. |
-| `get_predicted_property(id, name)` | The value to show: the predicted and smoothed one for the predicted entity and its predicted properties while the prediction runs, and the same as `get_property` for anything else. |
+| `get_predicted_property(id, name)` | The value to show: the predicted and smoothed one for the predicted entity and its predicted properties while the prediction runs, and the same as `get_property` for anything else. While a correction fades, it trails the predicted state, so a decision taken from it (steering toward a target, for one) sees the value that trails. An angle is not wrapped into a range: it can read -0.08 or 6.35, so compare two angles with `wrapf` or `angle_difference`, not with `==`. (`get_interpolated_property` always gives an angle from 0 to 2 pi.) |
 | `is_predicting()` | Whether the prediction runs. |
 | `get_prediction_stats()` | A dictionary: `state` (`"off"`, `"waiting"`, `"active"`, `"paused"` or `"failed"`), `reconciliations`, `snaps`, `rule_failures`, `history_overflows`, `last_error`, the size in world units of the last correction, and `last_angle_error`, how far the angle that was shown was from the corrected one, in radians (the shorter way round, 0 to pi). |
 | `smoothing_seconds`, `smoothing_max_seconds`, `snap_distance` | How long a correction slides (0 to 5 seconds, 0.1 by default), the longest it may take for a big error (0 to 5 seconds; 0, the default, means the same as `smoothing_seconds`) and the distance above which the shown value jumps (above 0, 2 by default). A position and an angle slide, an integer and an enum change at once. |
@@ -429,7 +429,9 @@ var position = client.get_predicted_property(id, "position")
   lower both, the shorter one first.
 - **A movement that turns** needs the angle in the rule as well as the position: give `set_prediction` both names, and
   turn the heading before moving, in the same order as the server. The [snake client](../../examples/snake/README.md)
-  does this, with a heading and a position (a curved movement, with the angle predicted too).
+  does this, with a heading and a position (a curved movement, with the angle predicted too). The predicted angle
+  slides over the correction time like the position, so a head can turn slightly behind the real state while a
+  correction fades.
 - **The other spheres** are smoothed with the interpolation of the next section.
 
 ## Smooth the other entities
