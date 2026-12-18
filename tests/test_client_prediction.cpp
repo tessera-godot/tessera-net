@@ -490,6 +490,7 @@ TESSERA_TEST(a_rule_that_disconnects_or_changes_the_prediction_is_refused_and_it
         client.Disconnect();
         refused = refused && !client.SetPrediction(PredictionConfig{}, nullptr);
         refused = refused && !client.SetPredictionSettings(0.5, 3.0, nullptr);
+        refused = refused && !client.SetPredictionSettings(0.5, 2.0, 3.0, nullptr);
         client.AdvancePrediction(1.0);
         client.ClearPrediction(); // would destroy the rule that is running
     };
@@ -608,4 +609,32 @@ TESSERA_TEST(the_confirmed_input_goes_back_to_0_when_the_client_leaves_or_is_dro
         TESSERA_CHECK(s.h.client.State() == ClientState::Disconnected);
         TESSERA_CHECK(s.h.client.ConfirmedInputSequence() == 0);
     }
+}
+
+TESSERA_TEST(a_client_sets_the_longest_smoothing_time_and_reports_the_angle_error) {
+    Scene s;
+    std::string error;
+    TESSERA_CHECK(!s.h.client.SetPredictionSettings(0.1, 0.5, 2.0, &error) && !error.empty()); // none is set
+    TESSERA_CHECK(s.h.client.SetPrediction(s.Config(0.5, 0.1), nullptr));
+    TESSERA_CHECK(s.h.client.PredictionInfo().last_angle_error == 0.0);
+    TESSERA_CHECK(s.h.client.SetPredictionSettings(0.1, 0.5, 2.0, nullptr));
+    error.clear();
+    TESSERA_CHECK(!s.h.client.SetPredictionSettings(0.4, 0.3, 2.0, &error) &&
+                  !error.empty()); // below the smoothing
+    error.clear();
+    TESSERA_CHECK(!s.h.client.SetPredictionSettings(0.1, 6.0, 2.0, &error) && !error.empty());
+    // The longest time is the one that took effect: an error of 1.0 out of the snap distance of 2.0 takes 0.3
+    // s.
+    s.ShowEntity(100.0);
+    s.Input(2);
+    s.Server(102.0, 1);
+    TESSERA_CHECK(Near(s.h.client.PredictionInfo().last_error, 1.0, 0.01));
+    s.h.client.AdvancePrediction(0.15);
+    TESSERA_CHECK(Near(s.X(), 101.5, 0.01));
+    s.h.client.AdvancePrediction(0.14);
+    TESSERA_CHECK(s.X() < 102.0 - 0.005);
+    s.h.client.AdvancePrediction(0.02);
+    TESSERA_CHECK(Near(s.X(), 102.0, 0.01));
+    // With no angle to predict the angle error stays 0.
+    TESSERA_CHECK(s.h.client.PredictionInfo().last_angle_error == 0.0);
 }

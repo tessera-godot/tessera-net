@@ -84,7 +84,7 @@ the middle.
 `--stats` prints one line a second, and `F3` shows the same on the screen with one group to a line. The numbers below only show the
 shape of it:
 
-    stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, reconciliations 3600, snaps 0 | heads delay target 3 ticks, shown 3.4 ticks, extrapolating 0.0, stalls 1, rewinds 0
+    stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, angle_error 0.034, reconciliations 3600, snaps 0 | heads delay target 3 ticks, shown 3.4 ticks, extrapolating 0.0, stalls 1, rewinds 0
 
 - **ping** is how long it takes from sending an input to the state that shows the server has used it. The client of the framework
   measures it (`get_input_round_trip()`, see [the guide](../../docs/guides/using-the-client-in-godot.md#know-how-the-network-is-doing)),
@@ -104,8 +104,8 @@ shape of it:
   being drawn, because no newer one has come. `stalls` counts the times it got to the limit, and `rewinds` the times the clock went back
   because the server had stopped and a head that was guessed ahead was not as far along.
 - **prediction** is about your own snake, which moves at once and is corrected: `last_error` is the size of the last correction in
-  meters, `reconciliations` how many times the client compared its guess with a state of the server, and `snaps` the corrections that
-  were too large to blend.
+  meters, `angle_error` the same for the heading, in radians (the short way round, 0 to 3.14), `reconciliations` how many times the
+  client compared its guess with a state of the server, and `snaps` the corrections that were too large to blend.
 
 The server of the framework writes a line next to each summary line, with the same `--summary_interval` (`SNAKE_SUMMARY_INTERVAL` in the
 image), and no line at all when that is 0. The numbers here only show the shape too:
@@ -128,12 +128,13 @@ server last saw the segments (a round trip ago, which left the body two or three
 something is still decided by the server, so the body that you see can differ a little from the one it counts, and a correction of the head
 stretches or squeezes the body for a moment.
 
-**The correction of your head** is not applied at once: when the server disagrees with the guess, the difference fades out in
-`OWN_CORRECTION_SECONDS` (0.4 s) in `main.gd`, through `smoothing_seconds` and `snap_distance` of the client; above
-`OWN_SNAP_DISTANCE` (2 m) the head jumps instead. It makes the corrections less visible, and the head takes longer to get to where
-it is guessed to be. The heading is not smoothed, and a pause of the network of 300 ms still ends with a larger step of your head than
-a quiet network does: the inputs pile up and the server answers them together. That needs something in the framework (the history of
-the states for the prediction, and a setting for it), not in this example.
+**The correction of your head** is not applied at once: when the server disagrees with the guess, the difference fades out, and the
+heading fades out with the position, the short way round. A small error takes `OWN_CORRECTION_SECONDS` (0.15 s) in `main.gd`, and a big
+one, up to `OWN_SNAP_DISTANCE` (2 m) away, takes up to `OWN_CORRECTION_MAX_SECONDS` (0.4 s), in proportion; above the snap distance the head
+jumps instead. It makes the corrections less visible, and the head takes longer to get to where it is guessed to be. The heading used to
+change at once when the server disagreed, which showed as a small shake of the head when a turn ended, with the last inputs still on their
+way. A pause of the network of 300 ms still ends with a larger step of your head than a quiet network does: the inputs pile up and the
+server answers them together, and the fade only spreads the step out.
 
 **The other heads** keep going, by the rule of the movement, for up to `MAX_EXTRAPOLATION_MS` (300 ms) when no new state arrives, and
 when one does they slide to it. Their bodies follow the head by the same distance, and are not laid again. If it was the server that

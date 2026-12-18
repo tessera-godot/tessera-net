@@ -327,9 +327,19 @@ if (client.Predicted(shown)) { /* draw the player at shown */ }
   are left. An older buffer is ignored for the prediction. If the entity leaves the view, or the connection ends, the
   prediction is dropped (the configuration stays), and it starts again with the next state.
 - **The error.** The distance, over the position properties, between what was shown and the corrected state, in
-  `PredictionInfo().last_error`. A difference slides away in `smoothing_seconds` (0.1 by default, 0 to 5), moved by
-  `AdvancePrediction(seconds)`; above `snap_distance` (2 world units by default) the shown state jumps. The core reads
-  no clock.
+  `PredictionInfo().last_error`; an angle has its own number, `last_angle_error`, in radians (0 to pi, the shorter way
+  round the circle, the biggest of the predicted angles). A difference slides away, moved by
+  `AdvancePrediction(seconds)`: a position in a straight line, an angle the shorter way round, in the same time. An
+  integer or an enum has nothing between its values and changes at once. The time depends on the error of the position:
+  `smoothing_seconds` (0.1 by default, 0 to 5) for an error of 0, up to `smoothing_max_seconds` for an error of
+  `snap_distance` (2 world units by default), in proportion. The default of `smoothing_max_seconds` is 0, which means the
+  same as `smoothing_seconds`: every correction takes that long. A value that is not 0 cannot be below
+  `smoothing_seconds` (and 5 is the most), so to raise both, set the longest one first. An error of the angle alone takes
+  `smoothing_seconds`, and never makes the shown state jump. Above `snap_distance` the shown position **and angle**
+  jump. The shown angle is not wrapped into a range (it can read -0.08 or 6.35): compare it with `wrapf` or
+  `angle_difference`, while the interpolated angle is always from 0 to 2 pi. Because it slides over the correction
+  time, a head can turn slightly behind the real state. To lower both times, set the shorter one first; the part of a
+  slide that is left stays the same when the times change. The core reads no clock.
 - **The history** holds 64 inputs (`Predictor::kHistoryCapacity`). If the server confirms none of them for that long, the
   prediction pauses (`Prediction() == Paused`, `history_overflows` counts it) and starts again with the next state.
 - **A rule that fails** (it returns false, throws, or leaves a number that is not finite) ends the prediction
@@ -346,9 +356,10 @@ if (client.Predicted(shown)) { /* draw the player at shown */ }
   applied, and that is not built yet.
 - **The other entities** are not predicted. They can be shown smoothed, a few ticks in the past (see the next section), which
   leaves them a little behind the entity that is predicted.
-- `ClientReplica` has `SetPrediction`, `SetPredictionSettings`, `ClearPrediction`, `AdvancePrediction`, `Prediction`,
-  `PredictionInfo` (reconciliations, snaps, rule failures, history overflows, last error), `PredictionPending`,
-  `PredictedComponents`, `Predicted` and `TickRate`.
+- `ClientReplica` has `SetPrediction`, `SetPredictionSettings` (with two or three numbers: the one with three also sets
+  the longest smoothing time, and the one with two keeps it), `ClearPrediction`, `AdvancePrediction`, `Prediction`,
+  `PredictionInfo` (reconciliations, snaps, rule failures, history overflows, last error, last angle error),
+  `PredictionPending`, `PredictedComponents`, `Predicted` and `TickRate`.
 
 A server hello that cannot work (a protocol version that is not the client's, more than 262,144 compact ids,
 a baseline age outside 1 to 255 ticks or a tick rate outside 1 to 1,000) is a protocol error and ends the

@@ -264,6 +264,7 @@ int TesseraClient::set_prediction(int64_t entity, const PackedStringArray& prope
         };
         ext::PredictionSettings settings;
         settings.smoothing_seconds = smoothing_seconds_;
+        settings.smoothing_max_seconds = smoothing_max_seconds_;
         settings.snap_distance = snap_distance_;
         std::string error;
         if (!session_.SetPrediction(static_cast<uint64_t>(entity), names, value_rule, settings, error)) {
@@ -326,6 +327,7 @@ Dictionary TesseraClient::get_prediction_stats() const {
         result["rule_failures"] = static_cast<int64_t>(report.stats.rule_failures);
         result["history_overflows"] = static_cast<int64_t>(report.stats.history_overflows);
         result["last_error"] = report.stats.last_error;
+        result["last_angle_error"] = report.stats.last_angle_error;
     } catch (const std::exception&) {
     }
     return result;
@@ -338,11 +340,16 @@ void TesseraClient::set_smoothing_seconds(double seconds) {
     last_error_ = String();
     ext::PredictionSettings settings;
     settings.smoothing_seconds = seconds;
+    settings.smoothing_max_seconds = smoothing_max_seconds_;
     settings.snap_distance = snap_distance_;
     std::string error;
     // The session checks the range when a prediction is set; without one it is checked here the same way.
     if (!(seconds >= 0.0 && seconds <= 5.0)) {
         last_error_ = "smoothing_seconds must be from 0 to 5";
+        return;
+    }
+    if (smoothing_max_seconds_ != 0.0 && seconds > smoothing_max_seconds_) {
+        last_error_ = "smoothing_seconds cannot be above smoothing_max_seconds: set the longest time first";
         return;
     }
     const bool set = session_.Prediction().status != net::PredictionStatus::Off;
@@ -357,6 +364,36 @@ double TesseraClient::get_smoothing_seconds() const {
     return smoothing_seconds_;
 }
 
+void TesseraClient::set_smoothing_max_seconds(double seconds) {
+    if (RefusedInRule()) {
+        return;
+    }
+    last_error_ = String();
+    ext::PredictionSettings settings;
+    settings.smoothing_seconds = smoothing_seconds_;
+    settings.smoothing_max_seconds = seconds;
+    settings.snap_distance = snap_distance_;
+    std::string error;
+    if (!(seconds >= 0.0 && seconds <= 5.0)) {
+        last_error_ = "smoothing_max_seconds must be from 0 to 5";
+        return;
+    }
+    if (seconds != 0.0 && seconds < smoothing_seconds_) {
+        last_error_ = "smoothing_max_seconds cannot be below smoothing_seconds (0 means the same)";
+        return;
+    }
+    const bool set = session_.Prediction().status != net::PredictionStatus::Off;
+    if (set && !session_.SetPredictionSettings(settings, error)) {
+        last_error_ = ToGodot(error);
+        return;
+    }
+    smoothing_max_seconds_ = seconds;
+}
+
+double TesseraClient::get_smoothing_max_seconds() const {
+    return smoothing_max_seconds_;
+}
+
 void TesseraClient::set_snap_distance(double distance) {
     if (RefusedInRule()) {
         return;
@@ -364,6 +401,7 @@ void TesseraClient::set_snap_distance(double distance) {
     last_error_ = String();
     ext::PredictionSettings settings;
     settings.smoothing_seconds = smoothing_seconds_;
+    settings.smoothing_max_seconds = smoothing_max_seconds_;
     settings.snap_distance = distance;
     std::string error;
     if (!(distance > 0.0 && std::isfinite(distance))) {
@@ -566,6 +604,9 @@ void TesseraClient::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_prediction_stats"), &TesseraClient::get_prediction_stats);
     ClassDB::bind_method(D_METHOD("set_smoothing_seconds", "seconds"), &TesseraClient::set_smoothing_seconds);
     ClassDB::bind_method(D_METHOD("get_smoothing_seconds"), &TesseraClient::get_smoothing_seconds);
+    ClassDB::bind_method(D_METHOD("set_smoothing_max_seconds", "seconds"),
+                         &TesseraClient::set_smoothing_max_seconds);
+    ClassDB::bind_method(D_METHOD("get_smoothing_max_seconds"), &TesseraClient::get_smoothing_max_seconds);
     ClassDB::bind_method(D_METHOD("set_snap_distance", "distance"), &TesseraClient::set_snap_distance);
     ClassDB::bind_method(D_METHOD("get_snap_distance"), &TesseraClient::get_snap_distance);
     ClassDB::bind_method(D_METHOD("set_interpolation", "delay_ticks", "snap_distance"),
@@ -591,6 +632,9 @@ void TesseraClient::_bind_methods() {
                  "set_schema", "get_schema");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "smoothing_seconds", PROPERTY_HINT_RANGE, "0,5,0.01,suffix:s"),
                  "set_smoothing_seconds", "get_smoothing_seconds");
+    ADD_PROPERTY(
+        PropertyInfo(Variant::FLOAT, "smoothing_max_seconds", PROPERTY_HINT_RANGE, "0,5,0.01,suffix:s"),
+        "set_smoothing_max_seconds", "get_smoothing_max_seconds");
     ADD_PROPERTY(
         PropertyInfo(Variant::FLOAT, "snap_distance", PROPERTY_HINT_RANGE, "0.01,100,0.01,or_greater"),
         "set_snap_distance", "get_snap_distance");

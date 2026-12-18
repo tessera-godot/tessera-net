@@ -69,12 +69,21 @@ public:
     Variant get_predicted_property(int64_t entity, const String& name) const;
     bool is_predicting() const;
     // The state ("off", "waiting", "active", "paused" or "failed") and the counts of the prediction:
-    // reconciliations, snaps, rule_failures, history_overflows and last_error (in world units).
+    // reconciliations, snaps, rule_failures, history_overflows, last_error (in world units) and
+    // last_angle_error (in radians, the shortest way round the circle: how far the angle that was shown was
+    // from the corrected one).
     Dictionary get_prediction_stats() const;
     // How long (0 to 5 seconds) a difference between the prediction and the server takes to fade, and the
-    // distance (above 0) over which it jumps instead.
+    // distance (above 0) over which it jumps instead. A position and an angle fade, an integer and an enum
+    // change at once.
     void set_smoothing_seconds(double seconds);
     double get_smoothing_seconds() const;
+    // The longest a correction may take (0 to 5 seconds): from smoothing_seconds, for a position that is
+    // right, up to this, for a position that is snap_distance off. 0, the default, means the same as
+    // smoothing_seconds. A value that is not 0 cannot be below smoothing_seconds, and smoothing_seconds
+    // cannot be set above it: to raise both, set this one first.
+    void set_smoothing_max_seconds(double seconds);
+    double get_smoothing_max_seconds() const;
     void set_snap_distance(double distance);
     double get_snap_distance() const;
 
@@ -138,6 +147,7 @@ private:
     String last_error_;
     bool emitting_ = false;
     double smoothing_seconds_ = 0.1;
+    double smoothing_max_seconds_ = 0.0;
     double snap_distance_ = 2.0;
     bool has_last_poll_ = false;
     std::chrono::steady_clock::time_point last_poll_;

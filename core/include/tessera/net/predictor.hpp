@@ -32,7 +32,14 @@ struct PredictionConfig {
     std::vector<uint32_t> properties;
     PredictionRule rule;
     /// How long, in seconds (0 to 5), a difference between the prediction and the server takes to fade away.
+    /// A position and an angle fade (an angle by the shorter way round the circle); an integer or an enum,
+    /// which have nothing between their values, change at once.
     double smoothing_seconds = 0.1;
+    /// The longest a correction may take (0 to 5 seconds). 0, the default, means the same as
+    /// `smoothing_seconds`: every correction takes that long. Above it (and not below `smoothing_seconds`), a
+    /// correction takes from `smoothing_seconds`, for a position that is right, up to this, for a position
+    /// that is `snap_distance` off, in proportion to how far off it is.
+    double smoothing_max_seconds = 0.0;
     /// A difference above this many world units is not faded: the shown position jumps to the corrected one.
     double snap_distance = 2.0;
 };
@@ -50,7 +57,11 @@ struct PredictionStats {
     uint64_t snaps = 0;             ///< Corrections that jumped instead of fading.
     uint64_t rule_failures = 0;     ///< Times the rule failed (it is then off).
     uint64_t history_overflows = 0; ///< Times too many inputs waited for a confirmation.
-    double last_error = 0.0;        ///< The distance between what was shown and the corrected state.
+    /// The distance between what was shown and the corrected state, over the positions only.
+    double last_error = 0.0;
+    /// How far, around the circle and in radians (0 to pi), the angle that was shown was from the corrected
+    /// one: the biggest of the predicted angles, and 0 when there are none.
+    double last_angle_error = 0.0;
 };
 
 /// What the player's client believes about its own entity before the server has said so: the state after the
@@ -70,8 +81,13 @@ public:
     bool Configure(const PredictionConfig& config, std::string* error);
 
     /// Changes how a correction is shown, keeping everything else (the state, the history, a slide in
-    /// progress). The same ranges as in `PredictionConfig`; returns false, changing nothing, outside them or
-    /// when nothing is configured.
+    /// progress: the part of it that is left stays the same, so a longer time does not bring back what has
+    /// already faded). The same ranges as in `PredictionConfig`; returns false, changing nothing, outside
+    /// them or when nothing is configured.
+    bool SetSettings(double smoothing_seconds, double smoothing_max_seconds, double snap_distance,
+                     std::string* error);
+    /// The same, keeping the longest time that is set. A smoothing time above it is refused: to raise both,
+    /// set the longest time first, and to lower both, set the shorter first.
     bool SetSettings(double smoothing_seconds, double snap_distance, std::string* error);
 
     /// Forgets the configuration and everything predicted.
@@ -87,7 +103,9 @@ public:
 
     /// A state of the server arrived: `tick` is its tick, `entity_words` the quantized state of the entity
     /// (or nullptr if the entity has none) and `confirmed_sequence` the newest input that state reflects (0:
-    /// none). Drops the inputs the server has used, starts from the server's state and applies the rest. A
+    /// none). Drops the inputs the server has used, starts from the server's state and applies the rest. What
+    /// was shown then fades into the corrected state (see `PredictionConfig::smoothing_seconds`) unless the
+    /// position is further than `snap_distance`, which jumps the angles too; an angle alone never jumps. A
     /// tick that is not newer than the last one used is ignored. Returns true if the prediction was
     /// corrected.
     bool Reconcile(uint64_t tick, const uint32_t* entity_words, uint32_t confirmed_sequence,
@@ -134,6 +152,7 @@ private:
     void Fail() noexcept;
     void DropConfirmed(uint32_t confirmed_sequence) noexcept;
     void ClearState() noexcept;
+    double SlideSeconds() const noexcept;
     double SlideLeft() const noexcept;
 
     const ReplicationSchema& schema_;
@@ -147,6 +166,7 @@ private:
     std::vector<double> work_;  // scratch for a reconciliation
     std::vector<double> shown_; // scratch: what was shown before a reconciliation
     double elapsed_ = 0.0;      // seconds since the last correction began
+    double slide_blend_ = 0.0;  // 0 to 1: how big the last error was, out of the snap distance
     std::array<InputEntry, kHistoryCapacity> history_{}; // the oldest first, from `head_`
     uint32_t head_ = 0;
     uint32_t pending_ = 0;

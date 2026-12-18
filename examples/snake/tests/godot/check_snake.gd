@@ -261,8 +261,8 @@ func _check_reconnection() -> void:
 
 
 func _check_stats_line() -> void:
-	var fields := {"state": "alive", "heads": 3, "segments": 40, "food": 12, "blips": 3, "own_head": 17, "name": "Ana", "fps": 60, "ping": {"samples": 120, "avg": 48.3, "worst": 95, "lost": 2}, "smoothing": {"stalls": 4, "gap_holds": 9, "resyncs": 1, "lag_ticks": 2.1}, "prediction": {"state": "active", "last_error": 0.012, "reconciliations": 3600, "snaps": 0}, "playout": {"target": 3, "shown": 3.4, "extrapolating": 0.0, "stalls": 1, "rewinds": 0}}
-	var expected := "stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, reconciliations 3600, snaps 0 | heads delay target 3 ticks, shown 3.4 ticks, extrapolating 0.0, stalls 1, rewinds 0"
+	var fields := {"state": "alive", "heads": 3, "segments": 40, "food": 12, "blips": 3, "own_head": 17, "name": "Ana", "fps": 60, "ping": {"samples": 120, "avg": 48.3, "worst": 95, "lost": 2}, "smoothing": {"stalls": 4, "gap_holds": 9, "resyncs": 1, "lag_ticks": 2.1}, "prediction": {"state": "active", "last_error": 0.012, "last_angle_error": 0.034, "reconciliations": 3600, "snaps": 0}, "playout": {"target": 3, "shown": 3.4, "extrapolating": 0.0, "stalls": 1, "rewinds": 0}}
+	var expected := "stats: alive, heads 3, segments 40, food 12, blips 3, own head 17, name Ana, fps 60 | ping avg 48 ms, worst 95 ms, lost 2 (120 samples) | smoothing stalls 4, gap_holds 9, resyncs 1, lag 2.1 ticks | prediction active, last_error 0.012, angle_error 0.034, reconciliations 3600, snaps 0 | heads delay target 3 ticks, shown 3.4 ticks, extrapolating 0.0, stalls 1, rewinds 0"
 	var line := SnakeLogic.stats_line(fields)
 	_check("the line of statistics has the counts, the ping, the smoothing, the prediction and the heads", line == expected, line)
 	# An average of 48.6 rounds up, it is not cut.
@@ -1062,14 +1062,16 @@ func _check_own_body_in_main() -> void:
 # The numbers that the prediction of your head is corrected with are the ones of this game, and the extension accepts them.
 func _check_correction_settings() -> void:
 	var main := (load("res://main.tscn") as PackedScene).instantiate()
-	var wired: bool = main.has_method("apply_correction_settings") and "OWN_CORRECTION_SECONDS" in main and "OWN_SNAP_DISTANCE" in main
-	_check("main has the time and the distance of the correction of your head, and sets them", wired)
+	var wired: bool = main.has_method("apply_correction_settings") and "OWN_CORRECTION_SECONDS" in main and "OWN_CORRECTION_MAX_SECONDS" in main and "OWN_SNAP_DISTANCE" in main
+	_check("main has the times and the distance of the correction of your head, and sets them", wired)
 	if wired:
 		var seconds: float = main.get("OWN_CORRECTION_SECONDS")
+		var longest: float = main.get("OWN_CORRECTION_MAX_SECONDS")
 		var distance: float = main.get("OWN_SNAP_DISTANCE")
-		_check("the time of the correction and the distance are in the limits that the extension accepts", seconds >= 0.0 and seconds <= 5.0 and distance > 0.0, "%s s, %s m" % [seconds, distance])
+		_check("the time of the correction and the distance are in the limits that the extension accepts", seconds >= 0.0 and seconds <= longest and longest <= 5.0 and distance > 0.0, "%s s, %s s, %s m" % [seconds, longest, distance])
 		main.apply_correction_settings()
 		_check("the extension has the time of the correction of this game", is_equal_approx(main.client.smoothing_seconds, seconds), str(main.client.smoothing_seconds))
+		_check("the extension has the longest time of the correction of this game", is_equal_approx(main.client.smoothing_max_seconds, longest), str(main.client.smoothing_max_seconds))
 		_check("the extension has the distance from which the head jumps", is_equal_approx(main.client.snap_distance, distance), str(main.client.snap_distance))
 		_check("the extension did not refuse them", main.client.get_last_error() == "", main.client.get_last_error())
 	main.free()

@@ -444,6 +444,7 @@ bool ClientSession::SetPrediction(uint64_t entity, const std::vector<std::string
         net::PredictionConfig config;
         config.entity = id;
         config.smoothing_seconds = settings.smoothing_seconds;
+        config.smoothing_max_seconds = settings.smoothing_max_seconds;
         config.snap_distance = settings.snap_distance;
         uint32_t offset = 0;
         for (const std::string& name : properties) {
@@ -503,7 +504,8 @@ bool ClientSession::SetPredictionSettings(const PredictionSettings& settings, st
             error = "nothing is being predicted";
             return false;
         }
-        return replica_->SetPredictionSettings(settings.smoothing_seconds, settings.snap_distance, &error);
+        return replica_->SetPredictionSettings(settings.smoothing_seconds, settings.smoothing_max_seconds,
+                                               settings.snap_distance, &error);
     } catch (...) {
         error = "could not change the settings";
         return false;
