@@ -14,6 +14,9 @@ namespace tessera::net {
 namespace {
 
 constexpr size_t kTypeCount = 256;
+constexpr double kNever = -1e18;
+constexpr uint32_t kWindowSlack =
+    64; // entries beyond one a tick, for the buffers that arrive late and out of order
 constexpr double kTwoPi = 6.283185307179586476925286766559;
 
 void Describe(std::string* error, const char* text) {
@@ -31,6 +34,11 @@ bool Interpolator::Configure(const InterpolationConfig& config, std::string* err
         Describe(error, "the interpolation delay must be from 0 to 30 ticks");
         return false;
     }
+    if (config.max_delay_ticks != 0 &&
+        (config.max_delay_ticks < config.delay_ticks || config.max_delay_ticks > kMaxDelayTicks)) {
+        Describe(error, "the longest delay must be 0 or from the delay up to 30 ticks");
+        return false;
+    }
     if (!std::isfinite(config.snap_distance) || config.snap_distance <= 0.0) {
         Describe(error, "the snap distance must be a number above 0");
         return false;
@@ -45,7 +53,9 @@ bool Interpolator::Configure(const InterpolationConfig& config, std::string* err
     config_ = config;
     stats_ = InterpolationStats{};
     ResetClock();
+    stats_.delay_target_ticks = delay_now_;
     enabled_ = true;
+    ConfigureWindows();
     return true;
 }
 
@@ -53,7 +63,11 @@ void Interpolator::Clear() noexcept {
     enabled_ = false;
     config_ = InterpolationConfig{};
     stats_ = InterpolationStats{};
+    tick_rate_ = 0;
+    floor_ = SlidingExtreme{};
+    peak_ = SlidingExtreme{};
     ResetClock();
+    stats_.delay_target_ticks = 0;
     std::vector<Entity>().swap(entities_);
     std::vector<Pool>().swap(pools_);
 }
@@ -64,6 +78,7 @@ void Interpolator::Reset(uint32_t max_visible) {
     }
     stats_ = InterpolationStats{};
     ResetClock();
+    stats_.delay_target_ticks = delay_now_;
     for (Pool& pool : pools_) {
         pool = Pool{};
     }
@@ -237,25 +252,91 @@ void Interpolator::OnRecord(uint32_t compact_id, uint64_t tick, const uint32_t* 
 
 // Where the shown time wants to be: the delay behind the newest tick, and never before the start.
 double Interpolator::Target() const noexcept {
-    return latest_ > config_.delay_ticks ? static_cast<double>(latest_ - config_.delay_ticks) : 0.0;
+    return latest_ > delay_now_ ? static_cast<double>(latest_ - delay_now_) : 0.0;
 }
 
 // The band grows with the delay (a quarter of it, between a quarter of a tick and kBandTicks), so that the
 // shown time comes back to within a fraction of the delay after a stall, not a fixed 2 ticks off.
 double Interpolator::BandTicks() const noexcept {
-    return std::min(kBandTicks, std::max(kMinBandTicks, static_cast<double>(config_.delay_ticks) / 4.0));
+    return std::min(kBandTicks, std::max(kMinBandTicks, static_cast<double>(delay_now_) / 4.0));
 }
 
 void Interpolator::ResetClock() noexcept {
     running_ = false;
     display_ = 0.0;
     latest_ = 0;
+    delay_now_ = config_.delay_ticks;
+    arrival_ = 0.0;
+    last_rise_ = kNever;
+    last_fall_ = kNever;
+    floor_.Clear();
+    peak_.Clear();
+}
+
+void Interpolator::SetTickRate(uint32_t ticks_per_second) noexcept {
+    if (!enabled_) {
+        return;
+    }
+    tick_rate_ = ticks_per_second <= kMaxTickRate ? ticks_per_second : 0;
+    ConfigureWindows();
+}
+
+// The two windows of the measuring, sized for the tick rate: a buffer a tick, and room for the older ones
+// that arrive late. Without a longest delay or a tick rate there is nothing to measure and they are given
+// back.
+void Interpolator::ConfigureWindows() noexcept {
+    floor_ = SlidingExtreme{};
+    peak_ = SlidingExtreme{};
+    if (config_.max_delay_ticks == 0 || tick_rate_ == 0) {
+        return;
+    }
+    const double rate = static_cast<double>(tick_rate_);
+    const uint32_t floor_room = static_cast<uint32_t>(std::ceil(kFloorSeconds * rate)) + kWindowSlack;
+    const uint32_t peak_room = static_cast<uint32_t>(std::ceil(kPeakSeconds * rate)) + kWindowSlack;
+    if (!floor_.Configure(SlidingExtreme::Kind::Min, kFloorSeconds * rate, floor_room) ||
+        !peak_.Configure(SlidingExtreme::Kind::Max, kPeakSeconds * rate, peak_room)) {
+        floor_ = SlidingExtreme{};
+        peak_ = SlidingExtreme{};
+        tick_rate_ = 0;
+    }
+}
+
+// A buffer of `tick` arrived: how late it is, and the delay that follows from it (see the class comment). The
+// time is `arrival_`, in ticks, so every window and wait is a number of ticks at the rate of the server.
+void Interpolator::NoteArrival(uint64_t tick) noexcept {
+    if (config_.max_delay_ticks == 0 || tick_rate_ == 0) {
+        return;
+    }
+    const double rate = static_cast<double>(tick_rate_);
+    const double transit = arrival_ - static_cast<double>(tick);
+    floor_.Add(arrival_, transit);
+    peak_.Add(arrival_, transit);
+    const double floor = floor_.Extreme();
+    stats_.lateness_ms = (transit - floor) * 1000.0 / rate;
+    // The small subtraction keeps a lateness that is exactly a whole number of ticks, minus the margin, from
+    // being rounded up by the last bit of the arithmetic.
+    const double wanted_ticks = std::ceil(peak_.Extreme() - floor + kMarginMs / 1000.0 * rate - 1e-9);
+    const double lowest = static_cast<double>(config_.delay_ticks);
+    const double highest = static_cast<double>(config_.max_delay_ticks);
+    const uint32_t wanted = static_cast<uint32_t>(std::min(std::max(wanted_ticks, lowest), highest));
+    if (wanted > delay_now_) {
+        delay_now_ = wanted;
+        last_rise_ = arrival_;
+        ++stats_.delay_changes;
+    } else if (wanted < delay_now_ && arrival_ - last_rise_ >= kHoldSeconds * rate &&
+               arrival_ - last_fall_ >= kDecaySeconds * rate) {
+        delay_now_ = std::max(wanted, delay_now_ - 1);
+        last_fall_ = arrival_;
+        ++stats_.delay_changes;
+    }
+    stats_.delay_target_ticks = delay_now_;
 }
 
 void Interpolator::OnBuffer(uint64_t tick) noexcept {
     if (!enabled_) {
         return;
     }
+    NoteArrival(tick); // before the rest, so that the jump of this buffer uses the delay that it asks for
     if (!running_) {
         running_ = true;
         latest_ = tick;
@@ -276,7 +357,11 @@ void Interpolator::OnBuffer(uint64_t tick) noexcept {
 }
 
 void Interpolator::Advance(double ticks) noexcept {
-    if (!enabled_ || !running_ || !std::isfinite(ticks) || !(ticks > 0.0)) {
+    if (!enabled_ || !std::isfinite(ticks) || !(ticks > 0.0)) {
+        return;
+    }
+    arrival_ += ticks; // the time of arrival goes on whether or not the clock of the display does
+    if (!running_) {
         return;
     }
     // The shown time is sampled once a tick, so right after a buffer it sits between 0 and 1 tick ahead of
@@ -405,7 +490,8 @@ size_t Interpolator::MemoryBytes() const noexcept {
     if (!enabled_) {
         return 0;
     }
-    size_t bytes = entities_.capacity() * sizeof(Entity) + pools_.capacity() * sizeof(Pool);
+    size_t bytes = entities_.capacity() * sizeof(Entity) + pools_.capacity() * sizeof(Pool) +
+                   floor_.MemoryBytes() + peak_.MemoryBytes();
     for (size_t type = 0; type < pools_.size(); ++type) {
         const Pool& pool = pools_[type];
         bytes += pool.blocks.capacity() * sizeof(Block) + pool.free.capacity() * sizeof(uint32_t);

@@ -140,11 +140,12 @@ struct Rig {
     Interpolator interpolator;
     FrozenClock frozen;
 
-    Rig(uint32_t delay) : interpolator(schema) {
+    Rig(uint32_t delay, uint32_t tick_rate = 0) : interpolator(schema) {
         InterpolationConfig config;
         config.delay_ticks = delay;
         interpolator.Configure(config, nullptr);
         interpolator.Reset(8);
+        interpolator.SetTickRate(tick_rate);
         interpolator.OnEnter(0, kMobType);
         frozen.delay = delay;
     }
@@ -185,21 +186,24 @@ bool Near(double a, double b, double tolerance = 1e-9) {
 
 TESSERA_TEST(a_fixed_delay_clock_follows_the_clock_it_always_had) {
     const uint32_t delays[] = {0, 1, 2, 4, 8, 30};
-    for (const uint32_t delay : delays) {
-        for (uint64_t seed = 1; seed <= 3; ++seed) {
-            Rig rig(delay);
-            TESSERA_CHECK(rig.interpolator.Capacity() == delay + 6);
-            bool agreed = true;
-            const std::vector<Step> steps = Script(seed);
-            for (const Step& step : steps) {
-                rig.Apply(step);
-                if (!rig.Agree()) {
-                    agreed = false;
-                    break;
+    // Told the tick rate or not, a delay that is fixed is the same delay.
+    for (const uint32_t tick_rate : {0u, 30u}) {
+        for (const uint32_t delay : delays) {
+            for (uint64_t seed = 1; seed <= 3; ++seed) {
+                Rig rig(delay, tick_rate);
+                TESSERA_CHECK(rig.interpolator.Capacity() == delay + 6);
+                bool agreed = true;
+                const std::vector<Step> steps = Script(seed);
+                for (const Step& step : steps) {
+                    rig.Apply(step);
+                    if (!rig.Agree() || rig.interpolator.Stats().delay_target_ticks != delay) {
+                        agreed = false;
+                        break;
+                    }
                 }
+                TESSERA_CHECK(agreed);
+                TESSERA_CHECK(rig.interpolator.Stats().stalls + rig.interpolator.Stats().resyncs > 0);
             }
-            TESSERA_CHECK(agreed);
-            TESSERA_CHECK(rig.interpolator.Stats().stalls + rig.interpolator.Stats().resyncs > 0);
         }
     }
 }
