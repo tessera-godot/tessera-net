@@ -564,7 +564,8 @@ struct Oracle {
 
 // Buffers that are kept for the minimum of the last 10 seconds come to more than a tick of time when they
 // arrive late and out of order. The window has room for 64 more than one a tick, and a rate of 10 with 131
-// buffers in 10 seconds uses 32 of them: with less room the oldest would be lost and the floor would be wrong.
+// buffers in 10 seconds uses 32 of them: with less room the oldest would be lost and the floor would be
+// wrong.
 TESSERA_TEST(the_floor_window_keeps_every_buffer_up_to_its_slack) {
     ReplicationSchema schema = MakeTestSchema();
     Interpolator interpolator(schema);

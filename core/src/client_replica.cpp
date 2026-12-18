@@ -150,8 +150,8 @@ bool ClientReplica::SetInterpolation(const InterpolationConfig& config, std::str
         return false;
     }
     if (receiver_) {
-        // Connected: start from what the client holds, the newest state of each visible entity. These are not a
-        // sample of how late the network is, so the measuring is off while they go in (a rate kept from the
+        // Connected: start from what the client holds, the newest state of each visible entity. These are not
+        // a sample of how late the network is, so the measuring is off while they go in (a rate kept from the
         // earlier setting would take the first of them for one).
         interpolator_.SetTickRate(0);
         interpolator_.Reset(static_cast<uint32_t>(entity_of_.size()));
@@ -168,7 +168,8 @@ bool ClientReplica::SetInterpolation(const InterpolationConfig& config, std::str
             interpolator_.OnBuffer(applied_latest_);
         }
     }
-    // The rate is given once the states held are back, and giving it starts the windows of the measuring empty.
+    // The rate is given once the states held are back, and giving it starts the windows of the measuring
+    // empty.
     if (tick_rate_ != 0) {
         interpolator_.SetTickRate(tick_rate_);
     }
