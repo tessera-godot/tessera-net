@@ -142,8 +142,10 @@ stopped (it does not run the ticks that it missed), the heads that were guessed 
 does not know the tick of a state and cannot see the states in the middle of a burst, so it works the tick out from how far a head
 moved.
 
-**The delay of the others** follows how late the states come, from 2 to 8 ticks, and is chosen by the framework (see `max_delay_ticks` in the
-[guide](../../docs/guides/using-the-client-in-godot.md)): it goes up at once when the lateness grows and comes down slowly. The heads follow the same delay. A pause of the server of more than about 300 ms still shows as a stop of the others. A pause of the server of more than about 300 ms still shows as a stop of the others.
+**The delay of the others** follows how late the states come, from 2 to 8 ticks, and is chosen by the framework (see
+`max_delay_ticks` in the [guide](../../docs/guides/using-the-client-in-godot.md)): it goes up at once when the lateness
+grows and comes down slowly. The heads follow the same delay. A pause of the server of more than about 300 ms still shows
+as a stop of the others.
 
 ## What is here
 

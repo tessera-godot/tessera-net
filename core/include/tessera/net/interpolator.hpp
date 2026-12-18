@@ -26,9 +26,14 @@ struct InterpolationConfig {
     uint32_t max_gap_ticks = 8;
     /// The longest delay the interpolator may choose, 0 to 30. 0, the default, keeps the delay at
     /// `delay_ticks` as it always was. Otherwise it must be `delay_ticks` or more: the delay is chosen
-    /// between the two from how late the buffers arrive (see `Interpolator`), and `delay_ticks` is the
-    /// shortest it goes. Equal to `delay_ticks`, the delay does not move, but how late the buffers arrive is
-    /// still measured.
+    /// between the two from how late the buffers arrive (see `Interpolator`). `delay_ticks` is the shortest
+    /// it goes only up to 50 ticks a second: once it measures, the delay is never below the margin of 20 ms
+    /// in ticks, `ceil(0.02 x tick rate)` (1 up to 50 a second, 2 at 60), so the shortest is the larger of
+    /// the two (and never above `max_delay_ticks`). The delay is also higher than the network deserves when
+    /// the server runs below its tick rate (its buffers come further apart than a tick, which looks like a
+    /// late network, for as long as the overload lasts) and for a while after the caller stalled and passed
+    /// a long time to `Advance` in one piece. Equal to `delay_ticks`, the delay does not move, but how late
+    /// the buffers arrive is still measured.
     uint32_t max_delay_ticks = 0;
 };
 

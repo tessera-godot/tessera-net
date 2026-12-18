@@ -489,6 +489,13 @@ states come late, stays for 2 seconds, and comes down a tick a second. Use it wh
 on the internet more than on a local network. The price is the one a longer delay always has: while the network is
 bad, the others are shown up to 8 ticks in the past.
 
+Three things to know. The shortest delay is the larger of `delay_ticks` and `ceil(0.02 x tick rate)`, so `delay_ticks` is
+the real minimum only for a server at 50 ticks a second or less (at 60 it is 2, at 120 it is 3). A server that runs
+below its tick rate, because it is overloaded, looks like a network that is late, so the delay stays higher while the
+overload lasts. And a long stall of your own game (a frame that takes more than a quarter of a second, a hitch while
+loading something) makes the states that follow look late: the delay is raised for about 10 seconds and then comes
+down a tick a second.
+
 `get_interpolation_stats()` shows what it is doing. `delay_target_ticks` is the delay now, and `lateness_ms` how much
 later than the fastest of the last 10 seconds the last state arrived. A game can read them to draw the difference, or
 to tell the player that the connection is poor.

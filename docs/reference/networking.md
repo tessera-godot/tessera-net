@@ -414,6 +414,14 @@ const uint32_t* words = client.DisplayedWords(entity);   // the state in force a
   band again. The price is showing the other entities up to `max_delay_ticks` ticks in the past while the network is bad.
   A `max_delay_ticks` equal to `delay_ticks` only measures. A new connection starts again from the shortest delay. The
   20 ms, the 10 seconds, the second, the 2 seconds and the tick a second are fixed in `Interpolator`.
+  Three things to know. First, `delay_ticks` is the shortest delay only up to 50 ticks a second: once it measures, the
+  delay is never below the margin in ticks, `ceil(0.02 x tick rate)` (1 up to 50 a second, 2 from 51 to 100, 3 from 101 to 150), so the
+  shortest is the larger of the two. Second, the measuring takes the tick rate the server announced as the truth: a
+  server that runs below it (overloaded) sends its buffers further apart than a tick, which looks like a network that
+  is getting late, and the delay stays higher for as long as the overload lasts. Third, the time that `AdvanceInterpolation`
+  adds up is the time the caller passes: a long stall of the client (the extension gives at most a quarter of a second
+  to each `poll()`, so a stall of more than that) makes the buffers that follow look late by the rest, and the delay
+  is raised for the 10 seconds that the fastest arrival is remembered, and then comes down a tick a second.
 - **A long gap or a jump is held.** Two neighbouring states more than `max_gap_ticks` (8) ticks apart (`gap_holds`), or
   more than `snap_distance` (2.5 world units, all the positions of the type added) apart (`snaps`), are not blended: the
   entity stays at the older one and goes to the newer when the time shown reaches the newer. Keep `snap_distance` above
