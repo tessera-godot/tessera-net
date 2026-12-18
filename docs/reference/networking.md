@@ -374,6 +374,7 @@ two states it received on either side of that moment. The reasons for the choice
 ```cpp
 tessera::net::InterpolationConfig config;   // the defaults: 2 ticks, 2.5 world units, 8 ticks
 config.delay_ticks = 2;                     // how far behind the newest state (0 to 30)
+config.max_delay_ticks = 8;                 // 0 keeps the delay fixed; above it, the delay follows the network
 client.SetInterpolation(config);            // false, with the reason, for a value out of range
 // every frame: client.Poll(); client.AdvanceInterpolation(seconds_since_last_frame);
 double shown[3];
@@ -392,13 +393,27 @@ const uint32_t* words = client.DisplayedWords(entity);   // the state in force a
   Entities that become visible, leave or change compact id are told to the interpolator in the same call that tells the
   receiver. `SetInterpolation` works in any state; connected, it starts from the newest state of each visible entity. The
   configuration stays through a disconnect and a reconnection, the states do not.
-- **The history.** Each visible entity keeps its newest `delay_ticks + 6` states in order of tick, in a pool for each type
+- **The history.** Each visible entity keeps its newest `max(delay_ticks, max_delay_ticks) + 6` states in order of tick, in a pool for each type
   that is taken when the entity becomes visible, so nothing is allocated when a state arrives or a value is read. A state
   out of order is put in place, a repeat is ignored (`states_ignored`), and when the history is full the oldest leaves.
 - **The clock.** `AdvanceInterpolation(seconds)` moves the time shown by `seconds` times the tick rate. Within 2 ticks of its
   aim it runs at the speed of time, a tenth slower further ahead and a tenth faster further behind; more than 4 ticks
   behind, it jumps to the aim (`resyncs`); it never passes the newest tick (`stalls` counts the times it had to wait).
   Negative or not finite time does nothing. The core reads no clock.
+- **A delay that follows the network.** With `max_delay_ticks` at 0, the default, the delay is `delay_ticks` and stays
+  there. With a larger one (up to 30, and not below `delay_ticks`), `delay_ticks` becomes the shortest delay and the
+  interpolator picks one between the two from how late the state buffers arrive. Every buffer says how late it came: the
+  time of its arrival, counted in ticks by the time `AdvanceInterpolation` adds up, minus its tick, less the smallest such
+  number of the last 10 seconds, which is what the way takes with nothing in the queue. That is the lateness
+  (`InterpolationInfo().lateness_ms`). The delay is the worst lateness of the last second plus 20 ms, rounded up to whole
+  ticks and kept between the two limits. It goes up at once; it stays for 2 seconds before it may come down, and then comes
+  down one tick a second, never below what the last second asks for. A buffer that arrives late and out of order counts
+  as well, though it does not move the clock. The tick rate comes from the hello of the server, and `ClientReplica` passes
+  it on (an `Interpolator` used alone needs `SetTickRate`); without it nothing is measured and the delay stays at
+  `delay_ticks`. The time shown never goes back: when the delay goes up, it runs a tenth slower until it is inside its
+  band again. The price is showing the other entities up to `max_delay_ticks` ticks in the past while the network is bad.
+  A `max_delay_ticks` equal to `delay_ticks` only measures. A new connection starts again from the shortest delay. The
+  20 ms, the 10 seconds, the second, the 2 seconds and the tick a second are fixed in `Interpolator`.
 - **A long gap or a jump is held.** Two neighbouring states more than `max_gap_ticks` (8) ticks apart (`gap_holds`), or
   more than `snap_distance` (2.5 world units, all the positions of the type added) apart (`snaps`), are not blended: the
   entity stays at the older one and goes to the newer when the time shown reaches the newer. Keep `snap_distance` above
@@ -407,11 +422,13 @@ const uint32_t* words = client.DisplayedWords(entity);   // the state in force a
 - **What it costs.** With 10,000 visible entities of 5 words and a delay of 2 ticks, in a build with optimization:
   taking in a tick of states 0.27 to 0.29 ms, reading every position 0.11 to 0.12 ms, advancing the clock a few
   nanoseconds, and 256 bytes of memory for each entity (`InterpolationMemoryBytes()`), against about 5.9 KB that the
-  receiver already keeps for an entity that changes every tick. It costs nothing while it is off. See
+  receiver already keeps for an entity that changes every tick. It costs nothing while it is off. A delay that follows
+  the network also keeps two small windows for each connection, of `ceil(10 x tick rate) + 64` and `ceil(tick rate) + 64`
+  entries of two `double`s each (7,328 bytes at 30 ticks a second); nothing is allocated while it works. See
   [benchmarks](../benchmarks.md).
 - `ClientReplica` has `SetInterpolation`, `ClearInterpolation`, `AdvanceInterpolation`, `InterpolationSet`,
   `Interpolating`, `InterpolationSettings`, `InterpolationInfo` (states, states ignored, gap holds, snaps, stalls,
-  resyncs), `DisplayedTick`, `InterpolationLag`, `InterpolationMemoryBytes`, `InterpolationEntities`,
+  resyncs, the delay in force, the lateness and the times the delay changed), `DisplayedTick`, `InterpolationLag`, `InterpolationMemoryBytes`, `InterpolationEntities`,
   `InterpolationStateCount`, `InterpolationStateTick`, `DisplayedWords`, `DisplayedValue` and `StateTickOf`.
 
 ## What it costs
